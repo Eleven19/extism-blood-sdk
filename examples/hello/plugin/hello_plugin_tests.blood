@@ -1,0 +1,8 @@
+namespace hello_plugin
+
+test "greets the name in the input" {
+    provide { extism_pdk.Host.Capture("Ada") } {
+        assert run() == 0
+        assert extism_pdk.Captured.output_text()? == "Hello, Ada!"
+    }
+}

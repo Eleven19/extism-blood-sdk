@@ -1,0 +1,6 @@
+/// The host of the smallest pair.
+Package {
+    name: "hello_host"
+    entry: "hello_host.main"
+    deps: [Dep { name: "extism", caps: [.Fs], allow_ffi: true }]
+}

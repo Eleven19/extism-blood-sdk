@@ -1,0 +1,11 @@
+/// Greets a person with the plug-in `hello_plugin`: `hello_host MODULE NAME`.
+namespace hello_host
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let args = std.os.args()
+        let plugin = extism.Plugin.open(extism.Manifest.file(args[0])?, [])?
+        defer extism.Plugin.close(move plugin)
+        std.sys.Stdio.write_out("${plugin.call_text("hello", args[1])?}\n")?
+    }
+}

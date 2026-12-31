@@ -1,0 +1,9 @@
+/// A plug-in that greets a person.
+namespace hello_plugin
+
+fn run() -> i32 needs { extism_pdk.Host } {
+    extism_pdk.run_text({ name => Result<str, str>.Ok("Hello, $name!") })
+}
+
+@export("hello")
+pub fn hello() -> i32 { provide { extism_pdk.Live } { run() } }
