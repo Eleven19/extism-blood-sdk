@@ -21,6 +21,11 @@ Wasmtime. The first build downloads Wasmtime.
 
 ## Load the plug-in and call it
 
+Your program and the plug-in cannot see each other. Between them is a wall, and only bytes go through it:
+
+![Your program sends the text "Hello, World!" through a gap in the wall to the plug-in count_vowels. The plug-in sends JSON
+back, which starts with "count":3.](pictures/first-call.svg)
+
 Get the plug-in:
 
 ```sh

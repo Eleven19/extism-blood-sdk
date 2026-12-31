@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 236">
+<rect class="p-answer-ground" x="4" y="34" width="180" height="198" rx="12"/>
+<use href="#cast-host" x="48" y="52" width="92" height="117"/>
+<text class="p-mid" x="94" y="212">Your program</text>
+
+<rect class="p-ask-ground" x="410" y="34" width="186" height="198" rx="12"/>
+<path class="p-wall" d="M410 34V92M410 108V158M410 174V232"/>
+<use href="#cast-plugin" x="460" y="52" width="92" height="117"/>
+<text class="p-mid p-code" x="506" y="212">count_vowels</text>
+<text class="p-mid" x="410" y="20">The wall</text>
+
+<path class="p-line-answer" d="M190 100H438" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-code p-answer" x="296" y="88">"Hello, World!"</text>
+<path class="p-line-ask" d="M438 166H192" marker-end="url(#cast-to-host)"/>
+<text class="p-mid p-code p-ask" x="296" y="154">{"count":3, ..}</text>
+</svg>

@@ -3,6 +3,10 @@
 At the end of this page, you can use a marketplace on your computer that is made of plug-ins. Each page after it explains one
 part.
 
+![A harbor. Ada and Ben wait at the blue kiosk of the host. On the pier are three huts, one each for sailboats, jet skis and
+videos, with a red plug-in in each window. Behind them are the inventory with its boxes, and a long house for payments with
+seven windows.](pictures/harbor.svg)
+
 You can rent sailboats, jet skis and videos, and pay with a card, Apple Pay, Google Pay or PayPal. **All payments are
 simulations.** The plug-ins have no connection to these companies, no money moves, and only public test numbers are in the
 examples.
@@ -41,12 +45,10 @@ Look at three of these answers:
 
 A plug-in cannot call another plug-in. It asks the host, and the host asks the other one:
 
-```text
-             book                 hold                take
-customer -> host -> jetskis  ----------->  host  ----------->  inventory
-                       |         charge                pay
-                       +---------------->  host  ----------->  visa, applepay, paypal ...
-```
+![Ada wants a jet ski for two hours, and asks the host to book it. 1. The host calls book of the plug-in for jet skis. 2. The
+plug-in asks the host to hold a unit. 3. The host calls take of the inventory. 4. The plug-in asks the host to charge 180.00.
+5. The host calls pay of the plug-in Discover. 6. Discover gives the receipt discover-1 back. 7. The plug-in for jet skis
+says that it is booked. All arrows start or end at the host.](pictures/booking.svg)
 
 There are two ways to share a plug-in here:
 

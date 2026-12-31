@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<!-- The characters and things of all pictures. The site adds to a page only those that its pictures use. -->
+
+<!-- Arrowheads: red is what a plug-in asks, blue is what the host sends. -->
+<marker id="cast-to-host" viewBox="0 0 11 13" refX="10" refY="6.5" markerWidth="11" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path class="p-ask" d="M0 0L11 6.5L0 13z"/></marker>
+<marker id="cast-to-plugin" viewBox="0 0 11 13" refX="10" refY="6.5" markerWidth="11" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path class="p-answer" d="M0 0L11 6.5L0 13z"/></marker>
+<marker id="cast-plain" viewBox="0 0 11 13" refX="10" refY="6.5" markerWidth="11" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path class="p-ink" d="M0 0L11 6.5L0 13z"/></marker>
+
+<!-- The drop of the logo, and its faces. -->
+<symbol id="cast-drop" viewBox="0 0 88 112"><path d="M44 4 11.5 54A37.5 37.5 0 1 0 76.5 54Z"/></symbol>
+<symbol id="cast-face" viewBox="0 0 88 112"><circle class="p-paper" cx="32" cy="68" r="5"/><circle class="p-paper" cx="56" cy="68" r="5"/><path class="p-line-paper" d="M35 83q9 7 18 0"/></symbol>
+<symbol id="cast-face-asleep" viewBox="0 0 88 112"><path class="p-line-paper" d="M25 68q6 6 12 0M51 68q6 6 12 0M40 86h8"/><path class="p-line-quiet" d="M67 7h9l-9 11h9M79 23h6l-6 8h6"/></symbol>
+<symbol id="cast-face-broken" viewBox="0 0 88 112"><path class="p-line-paper" d="M27 62l10 10M37 62l-10 10M51 62l10 10M61 62l-10 10M33 88q5-6 11 0t11 0"/><g transform="rotate(-24 44 42)"><rect class="p-soft" x="29" y="36" width="30" height="12" rx="6"/><path class="p-line-quiet" d="M41 42h.1M47 42h.1"/></g></symbol>
+<symbol id="cast-face-sorry" viewBox="0 0 88 112"><circle class="p-paper" cx="32" cy="70" r="5"/><circle class="p-paper" cx="56" cy="70" r="5"/><path class="p-line-paper" d="M24 61l11-4M64 61l-11-4M36 88q8-7 16 0"/></symbol>
+
+<!-- The host is blue, and has a cap with a star. -->
+<symbol id="cast-cap" viewBox="0 0 88 112"><path class="p-ink" d="M16 46Q22 18 44 18t28 28z"/><path class="p-ink" d="M12 45h72q4 6-3 7H14z"/><path class="p-paper" d="M44 25l3 6 7 1-5 4 1 7-6-3-6 3 1-7-5-4 7-1z"/></symbol>
+<symbol id="cast-host" viewBox="0 0 88 112"><g class="p-answer"><use href="#cast-drop"/></g><use href="#cast-face"/><use href="#cast-cap"/></symbol>
+<symbol id="cast-host-asleep" viewBox="0 0 88 112"><g class="p-answer"><use href="#cast-drop"/></g><use href="#cast-face-asleep"/><use href="#cast-cap"/></symbol>
+
+<!-- A plug-in is red. Its face says how it is. -->
+<symbol id="cast-plugin" viewBox="0 0 88 112"><g class="p-ask"><use href="#cast-drop"/></g><use href="#cast-face"/></symbol>
+<symbol id="cast-plugin-asleep" viewBox="0 0 88 112"><g class="p-ask"><use href="#cast-drop"/></g><use href="#cast-face-asleep"/></symbol>
+<symbol id="cast-plugin-broken" viewBox="0 0 88 112"><g class="p-ask"><use href="#cast-drop"/></g><use href="#cast-face-broken"/></symbol>
+<symbol id="cast-plugin-sorry" viewBox="0 0 88 112"><g class="p-ask"><use href="#cast-drop"/></g><use href="#cast-face-sorry"/></symbol>
+<symbol id="cast-plugin-mask" viewBox="0 0 88 112"><g class="p-ask"><use href="#cast-drop"/></g><path class="p-ink" d="M7 60q37-10 74 0-1 21-19 21-12 0-18-10-6 10-18 10Q8 81 7 60z"/><use href="#cast-face"/></symbol>
+
+<!-- The customers. -->
+<symbol id="cast-ada" viewBox="0 0 88 112"><g class="p-ink"><use href="#cast-drop"/></g><use href="#cast-face"/><path class="p-soft" d="M6 44q38 20 76 0-2-6-14-9Q60 14 44 14T20 35Q8 38 6 44z"/><path class="p-line" d="M20 36q24 11 48 0"/></symbol>
+<symbol id="cast-ben" viewBox="0 0 88 112"><g class="p-quiet"><use href="#cast-drop"/></g><use href="#cast-face"/><g class="p-line-paper"><circle cx="32" cy="68" r="11"/><circle cx="56" cy="68" r="11"/></g><path class="p-soft" d="M44 99L26 89v20zM44 99l18-10v20z"/><circle class="p-ink" cx="44" cy="99" r="4.5"/></symbol>
+
+<!-- Things. -->
+<symbol id="cast-jetski" viewBox="0 0 64 40"><path class="p-ink" d="M3 26h40c8 0 14-3 18-8-2 11-9 17-19 17H12C7 35 4 31 3 26z"/><path class="p-ask" d="M12 25l3-8h17l5 8z"/><path class="p-line" d="M36 25l5-15M35 9h11"/></symbol>
+<symbol id="cast-sailboat" viewBox="0 0 64 56"><path class="p-ink" d="M4 42h56l-9 12H13z"/><path class="p-line" d="M31 40V4"/><path class="p-ask" d="M35 6q18 12 20 31H35z"/><path class="p-edge" d="M27 12v25H11z"/></symbol>
+<symbol id="cast-film" viewBox="0 0 64 48"><rect class="p-ink" x="3" y="3" width="58" height="42" rx="4"/><path class="p-paper" d="M8 8h6v5H8zM19 8h6v5h-6zM39 8h6v5h-6zM50 8h6v5h-6zM8 35h6v5H8zM19 35h6v5h-6zM39 35h6v5h-6zM50 35h6v5h-6zM29 8h6v5h-6zM29 35h6v5h-6zM8 17h48v14H8z"/><path class="p-ask" d="M27 17.500l12 6.500-12 6.500z"/></symbol>
+<symbol id="cast-boxes" viewBox="0 0 64 48"><path class="p-edge" d="M4 26h26v19H4zM33 26h26v19H33zM18 5h26v19H18z"/><path class="p-ask" d="M12 34h10v4H12zM41 34h10v4H41zM26 13h10v4H26z"/></symbol>
+<symbol id="cast-card" viewBox="0 0 64 44"><rect class="p-edge" x="3" y="3" width="58" height="38" rx="5"/><path class="p-ink" d="M3 11h58v7H3z"/><path class="p-ask" d="M11 28h20v5H11z"/></symbol>
+<symbol id="cast-notebook" viewBox="0 0 48 56"><rect class="p-edge" x="7" y="3" width="38" height="50" rx="3"/><path class="p-line" d="M3 13h9M3 23h9M3 33h9M3 43h9"/><path class="p-line-quiet" d="M20 17h17M20 27h17M20 37h11"/></symbol>
+<symbol id="cast-clock" viewBox="0 0 56 56"><circle class="p-edge" cx="28" cy="28" r="24"/><path class="p-line" d="M28 13v15l10 7"/></symbol>
+<symbol id="cast-paper" viewBox="0 0 48 56"><path class="p-edge" d="M5 3h26l12 12v38H5z"/><path class="p-line" d="M31 3v12h12"/><path class="p-line-quiet" d="M13 25h22M13 34h22M13 43h14"/></symbol>
+
+<!-- A hut of the harbor, with a window for its plug-in. -->
+<symbol id="cast-hut" viewBox="0 0 110 130"><path class="p-ask-ground" d="M10 42h90v88H10z"/><path class="p-paper" d="M14 52h82v46H14z"/><path class="p-ask" d="M55 4L2 44h106z"/></symbol>
+</svg>
