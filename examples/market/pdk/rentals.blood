@@ -1,0 +1,54 @@
+/// The steps that most rental plug-ins do: find the offer, hold a unit, take the money.
+namespace market.pdk
+
+/// Why there is no booking. The customer reads its `Show` text.
+@derive(Eq)
+pub enum NotBooked {
+    NoOffer
+    NoneFree
+    NoInventory
+    NoPayment
+    /// A reason of the plug-in, or of the payment plug-in.
+    Refused { reason: str }
+}
+
+impl Show for NotBooked {
+    fn show(why: Self, mut out: str) {
+        out.push(match why {
+            .NoOffer => "there is no such offer"
+            .NoneFree => "no unit is free"
+            .NoInventory => "the inventory does not answer"
+            .NoPayment => "the payment does not work"
+            .Refused { reason } => reason
+        })
+    }
+}
+
+/// The offer with this id.
+pub fn find_offer(offers: [market.api.Offer], id: str) -> market.api.Offer fails { NotBooked } {
+    for offer in offers {
+        if offer.id == id { return offer.clone() }
+    }
+    fail .NoOffer
+}
+
+/// Holds one unit of the offer. Do this before you take the money.
+pub fn hold(offer: market.api.Offer) needs { Inventory } fails { NotBooked } {
+    match Inventory.hold(offer.id) {
+        .Ok => ()
+        .None => fail NotBooked.NoneFree
+        .Unavailable => fail NotBooked.NoInventory
+    }
+}
+
+/// Takes the price of `count` units of time, and returns the receipt. The customer pays for `what`.
+pub fn charge(offer: market.api.Offer, count: u64, what: str) -> str needs { Payments } fails { NotBooked } {
+    match Payments.charge(market.api.Charge { cents: count * offer.cents, what: what.clone() }) {
+        .Ok { receipt } => receipt
+        .Declined { reason } => fail NotBooked.Refused { reason }
+        .Unavailable => fail NotBooked.NoPayment
+    }
+}
+
+/// A number with its unit, such as `1 day` or `2 days`.
+pub fn amount(count: u64, unit: str) -> str { if count == 1 { "1 $unit" } else { "$count ${unit}s" } }

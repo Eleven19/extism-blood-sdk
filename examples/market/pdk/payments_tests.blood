@@ -1,0 +1,74 @@
+namespace market.pdk
+
+@derive(Copy)
+enum NoCard { NoNumber }
+impl Show for NoCard { fn show(_p: Self, mut out: str) { out.push("a card number is necessary") } }
+
+/// Pays 500 cents with the key `key`. A payment without `number` is refused. `checks` counts the calls of the check.
+priv fn paid(key: str, number: str, mut checks: u64) -> str needs { Store } fails { std.Malformed } {
+    let fields: Map<str, str> = Map.new()
+    fields.insert("number", number.clone())
+    let input = std.json.encode(market.api.Payment {
+        key: key.clone(), seller: "boats", customer: "Ada", cents: 500, what: "a boat", fields
+    })
+    provide { extism_pdk.Host.Capture(input) } {
+        let code = run_pay("visa", { payment =>
+            checks += 1
+            if (payment.fields.lookup("number") ?? "").is_empty() { Result<(), NoCard>.Err(NoCard.NoNumber) } else { Result<(), NoCard>.Ok(()) }
+        })
+        assert code == 0
+        extism_pdk.Captured.output_text()?
+    }
+}
+
+priv fn refunded(key: str) -> str needs { Store } fails { std.Malformed } {
+    provide { extism_pdk.Host.Capture(std.json.encode(market.api.Refund { key: key.clone() })) } {
+        assert run_refund() == 0
+        extism_pdk.Captured.output_text()?
+    }
+}
+
+test "says what the customer must give" {
+    provide { extism_pdk.Host.Capture("") } {
+        assert run_method([market.api.Need { name: "number", example: "42" }]) == 0
+        assert extism_pdk.Captured.output_text()? == r#"{"needs":[{"name":"number","example":"42"}]}"#
+    }
+}
+
+test "the same key pays one time" {
+    provide { Store.Fake } {
+        let checks: u64 = 0
+        assert paid("b-1", "42", mut checks)? == r#"{"Ok":{"receipt":"visa-1"}}"#
+        assert paid("b-1", "42", mut checks)? == r#"{"Ok":{"receipt":"visa-1"}}"#
+        assert checks == 1
+        assert paid("b-2", "42", mut checks)? == r#"{"Ok":{"receipt":"visa-2"}}"#
+    }
+}
+
+test "a declined payment keeps nothing" {
+    provide { Store.Fake } {
+        let checks: u64 = 0
+        assert paid("b-1", "", mut checks)? == r#"{"Declined":{"reason":"a card number is necessary"}}"#
+        assert refunded("b-1")? == r#"{"cents":0}"#
+        assert paid("b-1", "42", mut checks)? == r#"{"Ok":{"receipt":"visa-1"}}"#
+    }
+}
+
+test "gives the money back one time" {
+    provide { Store.Fake } {
+        let checks: u64 = 0
+        let _ = paid("b-1", "42", mut checks)?
+        assert refunded("b-1")? == r#"{"cents":500}"#
+        assert refunded("b-1")? == r#"{"cents":0}"#
+        assert refunded("other")? == r#"{"cents":0}"#
+        assert paid("b-1", "42", mut checks)? == r#"{"Ok":{"receipt":"visa-2"}}"#
+    }
+}
+
+test "the fake layers give the values of the test" {
+    provide { Settings.Fake([("id", "visa")]), Inventory.Fake(market.api.Held.None) } {
+        assert Settings.get("id") == Option.Some("visa")
+        assert Settings.get("title") == Option<str>.None
+        assert Inventory.hold("a") == market.api.Held.None
+    }
+}

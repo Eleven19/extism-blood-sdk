@@ -1,0 +1,37 @@
+/// One function for each export of a plug-in. Each one reads the input, runs the code of the author, writes the output,
+/// and returns the exit code.
+namespace market.pdk
+
+/// Runs `register`.
+pub fn run_register(id: str, title: str) -> i32 needs { extism_pdk.Host } {
+    output(market.api.Registration { api: market.api.VERSION, id: id.clone(), title: title.clone() })
+}
+
+/// Runs `offers`.
+pub fn run_offers(offers: [market.api.Offer]) -> i32 needs { extism_pdk.Host } { output(offers.to_vec()) }
+
+/// Runs `book`. A failure of `body` refuses the order, and its `Show` text is the reason that the customer reads.
+///
+/// Write `try` before a call that can fail: `run_book({ order => try book(order) })`.
+pub fn run_book<E: Show>(body: market.api.Order -> Result<market.api.Booking, E>) -> i32 needs { extism_pdk.Host } {
+    run_json({ (order: market.api.Order) -> market.api.Booked =>
+        match body(order) {
+            .Ok(booking) => market.api.Booked.Done { booking }
+            .Err(e) => market.api.Booked.Refused { reason: "$e" }
+        }
+    })
+}
+
+/// Runs `terms`, which takes the id of an offer.
+pub fn run_terms<E: Show>(body: str -> Result<str, E>) -> i32 needs { extism_pdk.Host } { extism_pdk.run_text(body) }
+
+/// Runs a function that takes `In` and returns `Out`, such as `take`. Input that is not an `In` is an error.
+pub fn run_json<In: std.Json, Out: std.Json>(body: In -> Out) -> i32 needs { extism_pdk.Host } {
+    extism_pdk.run_json({ (input: In) -> Result<Out, str> => .Ok(body(input)) })
+}
+
+/// Writes `value` as the output, and returns the exit code of a good result.
+priv fn output<T: std.Json>(value: T) -> i32 needs { extism_pdk.Host } {
+    extism_pdk.output_text(std.json.encode(value))
+    0
+}

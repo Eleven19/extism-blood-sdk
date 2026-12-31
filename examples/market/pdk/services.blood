@@ -1,0 +1,31 @@
+/// The kit for authors of plug-ins of the marketplace.
+///
+/// An exported function is one line: provide [[Live]], and call the `run_*` function with the same name. In a test, use
+/// the `Fake` layers, and call your own function without them.
+namespace market.pdk
+
+/// The units of the plug-in. Only for offers with `stock`.
+pub service Inventory {
+    /// Keeps one unit of the offer for this booking.
+    fn hold(offer: str) -> market.api.Held;
+}
+
+/// The money of the customer.
+pub service Payments {
+    /// Takes the money. The host selects the payment plug-in, and a rental plug-in does not know which one it is.
+    fn charge(charge: market.api.Charge) -> market.api.Paid;
+}
+
+/// The config of the plug-in in `market.json`.
+pub service Settings {
+    /// The value of `name`, or `.None` if it is not there or empty.
+    fn get(name: str) -> Option<str>;
+}
+
+/// Text that the plug-in keeps until the marketplace stops.
+pub service Store {
+    fn get(key: str) -> Option<str>;
+    /// Keeps `value`. Empty text removes the key.
+    fn set(key: str, value: str);
+    fn remove(key: str);
+}

@@ -1,0 +1,15 @@
+/// The kit for authors of plug-ins of the marketplace.
+Package {
+    name: "market.pdk"
+    caps: []
+    deps: [
+        Dep { name: "market.api", caps: [] }
+        Dep {
+            name: "extism_pdk"
+            source: .Git { url: "https://github.com/Eleven19/extism-blood-pdk.git", tag: "v0.3.0" }
+            caps: []
+            allow_ffi: true
+        }
+    ]
+    ffi: Ffi { symbols: ["host_*"], common: Link { c_sources: ["imports.c"] } }
+}

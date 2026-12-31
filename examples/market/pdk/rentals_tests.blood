@@ -1,0 +1,44 @@
+namespace market.pdk
+
+priv fn boat() -> market.api.Offer { market.api.Offer { id: "boat", title: "Boat", cents: 25000, unit: "day", stock: .Some(1) } }
+
+test "finds an offer by its id" {
+    assert find_offer([boat()], "boat")? == boat()
+    let other: Result<market.api.Offer, NotBooked> = try find_offer([boat()], "car")
+    assert other == Result.Err(NotBooked.NoOffer)
+}
+
+test "holds a unit, or says why not" {
+    provide { Inventory.Fake(market.api.Held.Ok) } { hold(boat())? }
+    let none: Result<(), NotBooked> = provide { Inventory.Fake(market.api.Held.None) } { try hold(boat()) }
+    assert none == Result.Err(NotBooked.NoneFree)
+    let broken: Result<(), NotBooked> = provide { Inventory.Fake(market.api.Held.Unavailable) } { try hold(boat()) }
+    assert broken == Result.Err(NotBooked.NoInventory)
+}
+
+test "charges the price for all units of time" {
+    provide { Payments.Fake({ move c => market.api.Paid.Ok { receipt: "${c.what}: ${c.cents}" } }) } {
+        assert charge(boat(), 3, "a boat")? == "a boat: 75000"
+    }
+    let declined: Result<str, NotBooked> = provide { Payments.Fake({ move _c => market.api.Paid.Declined { reason: "no money" } }) } {
+        try charge(boat(), 3, "a boat")
+    }
+    assert declined == Result.Err(NotBooked.Refused { reason: "no money" })
+    let broken: Result<str, NotBooked> = provide { Payments.Fake({ move _c => market.api.Paid.Unavailable }) } {
+        try charge(boat(), 3, "a boat")
+    }
+    assert broken == Result.Err(NotBooked.NoPayment)
+}
+
+test "explains a refusal to the customer" {
+    assert "${NotBooked.NoOffer}" == "there is no such offer"
+    assert "${NotBooked.NoneFree}" == "no unit is free"
+    assert "${NotBooked.NoInventory}" == "the inventory does not answer"
+    assert "${NotBooked.NoPayment}" == "the payment does not work"
+    assert "${NotBooked.Refused { reason: "no licence" }}" == "no licence"
+}
+
+test "writes an amount" {
+    assert amount(1, "day") == "1 day"
+    assert amount(2, "day") == "2 days"
+}

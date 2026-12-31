@@ -1,0 +1,50 @@
+/// The part of a payment plug-in that is the same for all: the keys, the receipts and the refunds.
+namespace market.pdk
+
+/// A payment that the plug-in keeps.
+@derive(std.Json)
+priv struct Kept { priv receipt: str, priv cents: u64 }
+
+priv fn kept_name(key: str) -> str { "payment/$key" }
+
+priv fn kept(key: str) -> Option<Kept> needs { Store } {
+    let text = Store.get(kept_name(key)) ?? return .None
+    (try std.json.decode<Kept>(text)).ok()
+}
+
+/// Runs `method`.
+pub fn run_method(fields: [market.api.Need]) -> i32 needs { extism_pdk.Host } {
+    output(market.api.Method { needs: fields.to_vec() })
+}
+
+/// Runs `pay`. `check` looks at the fields, and its failure declines the payment.
+///
+/// `check` runs only for a new key. A key that paid before gets the same receipt, because the host can ask two times for
+/// one booking. The receipts are `ID-1`, `ID-2` and so on.
+pub fn run_pay<E: Show>(id: str, check: market.api.Payment -> Result<(), E>) -> i32 needs { extism_pdk.Host, Store } {
+    run_json({ (payment: market.api.Payment) -> market.api.Paid =>
+        if kept(payment.key) is .Some(old) { return market.api.Paid.Ok { receipt: old.receipt.clone() } }
+        match check(payment) {
+            .Err(e) => market.api.Paid.Declined { reason: "$e" }
+            .Ok(_) => market.api.Paid.Ok { receipt: keep(id, payment) }
+        }
+    })
+}
+
+/// Keeps a new payment, and returns its receipt.
+priv fn keep(id: str, payment: market.api.Payment) -> str needs { Store } {
+    let number = (std.num.parse_u64(Store.get("receipts") ?? "0") ?? 0) + 1
+    let receipt = "$id-$number"
+    Store.set("receipts", "$number")
+    Store.set(kept_name(payment.key), std.json.encode(Kept { receipt: receipt.clone(), cents: payment.cents }))
+    receipt
+}
+
+/// Runs `refund`. The second time for the same key gives 0.
+pub fn run_refund() -> i32 needs { extism_pdk.Host, Store } {
+    run_json({ (refund: market.api.Refund) -> market.api.Refunded =>
+        let old = kept(refund.key) ?? return market.api.Refunded { cents: 0 }
+        Store.remove(kept_name(refund.key))
+        market.api.Refunded { cents: old.cents }
+    })
+}

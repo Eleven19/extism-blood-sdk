@@ -1,0 +1,84 @@
+/// Where the services of the kit come from: the marketplace, or a test.
+namespace market.pdk
+
+/// The functions in `imports.c`. Each one takes and returns a block with JSON.
+pub extern service Imports {
+    fn hold(input: u64) -> u64 = "host_hold"
+    fn charge(input: u64) -> u64 = "host_charge"
+}
+
+/// Everything that an exported function needs.
+pub layer Live = { extism_pdk.Live, Imports, Inventory.Market, Payments.Market, Settings.Market, Store.Market }
+
+/// Reads the answer of the host, or `.None` if it is not a `T`.
+priv fn answer<T: std.Json>(block: u64) -> Option<T> needs { extism_pdk.Kernel } {
+    (try std.json.decode<T>(extism_pdk.take_text(block))).ok()
+}
+
+pub layer Inventory.Market: Inventory needs { Imports, extism_pdk.Kernel } {
+    fn hold(offer: str) -> market.api.Held {
+        let block = extism_pdk.store_text(std.json.encode(market.api.Hold { offer: offer.clone() }))
+        defer extism_pdk.free_block(block)
+        answer<market.api.Held>(Imports.hold(block)) ?? market.api.Held.Unavailable
+    }
+}
+
+pub layer Payments.Market: Payments needs { Imports, extism_pdk.Kernel } {
+    fn charge(charge: market.api.Charge) -> market.api.Paid {
+        let block = extism_pdk.store_text(std.json.encode(charge))
+        defer extism_pdk.free_block(block)
+        answer<market.api.Paid>(Imports.charge(block)) ?? market.api.Paid.Unavailable
+    }
+}
+
+pub layer Settings.Market: Settings needs { extism_pdk.Config } {
+    fn get(name: str) -> Option<str> { extism_pdk.Config.get(name) }
+}
+
+pub layer Store.Market: Store needs { extism_pdk.Vars } {
+    fn get(key: str) -> Option<str> {
+        match extism_pdk.Vars.get(key) {
+            .Some(bytes) => .Some(std.text.from_utf8_lossy(bytes))
+            .None => .None
+        }
+    }
+    fn set(key: str, value: str) { extism_pdk.Vars.set_text(key, value) }
+    fn remove(key: str) { extism_pdk.Vars.remove(key) }
+}
+
+/// An inventory that gives the same answer to each `hold`, for tests.
+pub layer Inventory.Fake(answer: market.api.Held): Inventory {
+    fn hold(_offer: str) -> market.api.Held { answer }
+}
+
+/// Payments that `answer` answers, for tests.
+pub layer Payments.Fake(answer: fn(move market.api.Charge) -> market.api.Paid): Payments {
+    fn charge(charge: market.api.Charge) -> market.api.Paid { answer(charge.clone()) }
+}
+
+/// A config with these values, for tests.
+pub layer Settings.Fake(values: [(str, str)]): Settings {
+    fn get(name: str) -> Option<str> {
+        for (key, value) in values {
+            if key == name && !value.is_empty() { return .Some(value.clone()) }
+        }
+        .None
+    }
+}
+
+/// A store in memory, for tests. It is empty at the start.
+pub layer Store.Fake: Store {
+    let state: std.sync.Shared<std.sync.Mutex<Map<str, str>>> =
+        std.sync.Shared.new_mutex<Map<str, str>>(Map.new<str, str>())
+    fn get(key: str) -> Option<str> {
+        std.sync.Shared.with_mutex<Map<str, str>, Option<str>>(state, { mut values => values.get_cloned(key) })
+    }
+    fn set(key: str, value: str) {
+        std.sync.Shared.with_mutex<Map<str, str>, ()>(state, { mut values =>
+            if value.is_empty() { let _ = values.remove(key) } else { values.insert(key.clone(), value.clone()) }
+        })
+    }
+    fn remove(key: str) {
+        std.sync.Shared.with_mutex<Map<str, str>, ()>(state, { mut values => let _ = values.remove(key) })
+    }
+}

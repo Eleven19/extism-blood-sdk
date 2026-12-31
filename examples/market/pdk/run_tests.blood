@@ -1,0 +1,62 @@
+namespace market.pdk
+
+@derive(Copy)
+enum Refusal { NoLicence }
+impl Show for Refusal { fn show(_p: Self, mut out: str) { out.push("no licence") } }
+
+const ORDER: str = r#"{"offer":"sport","count":2,"customer":"Ada","fields":{"licence":"NO-1"}}"#
+
+test "registers with the version of the contract" {
+    provide { extism_pdk.Host.Capture("") } {
+        assert run_register("boats", "Boats") == 0
+        assert extism_pdk.Captured.output_text()? == r#"{"api":1,"id":"boats","title":"Boats"}"#
+    }
+}
+
+test "lists the offers" {
+    provide { extism_pdk.Host.Capture("") } {
+        assert run_offers([market.api.Offer { id: "a", title: "A", cents: 1, unit: "day" }]) == 0
+        assert extism_pdk.Captured.output_text()? == r#"[{"id":"a","title":"A","cents":1,"unit":"day","stock":null,"needs":[]}]"#
+    }
+}
+
+test "books an order" {
+    provide { extism_pdk.Host.Capture(ORDER) } {
+        let code = run_book({ order =>
+            Result<market.api.Booking, Refusal>.Ok(market.api.Booking { text: "${order.offer} ${order.count}", receipt: "r" })
+        })
+        assert code == 0
+        assert extism_pdk.Captured.output_text()? == r#"{"Done":{"booking":{"text":"sport 2","receipt":"r"}}}"#
+    }
+}
+
+test "a failure of the author is a refusal, and not an error" {
+    provide { extism_pdk.Host.Capture(ORDER) } {
+        assert run_book({ _order => Result<market.api.Booking, Refusal>.Err(Refusal.NoLicence) }) == 0
+        assert extism_pdk.Captured.output_text()? == r#"{"Refused":{"reason":"no licence"}}"#
+        assert extism_pdk.Captured.last_error() == Option<str>.None
+    }
+}
+
+test "input that is not an order is an error" {
+    provide { extism_pdk.Host.Capture("{}") } {
+        assert run_book({ _order => Result<market.api.Booking, Refusal>.Err(Refusal.NoLicence) }) == 1
+        assert (extism_pdk.Captured.last_error() ?? "").starts_with("the input is not valid")
+    }
+}
+
+test "gives the terms" {
+    provide { extism_pdk.Host.Capture("sport") } {
+        assert run_terms({ offer => Result<str, Refusal>.Ok("terms of $offer") }) == 0
+        assert extism_pdk.Captured.output_text()? == "terms of sport"
+        assert run_terms({ _offer => Result<str, Refusal>.Err(Refusal.NoLicence) }) == 1
+        assert extism_pdk.Captured.last_error() == Option.Some("no licence")
+    }
+}
+
+test "runs a function that cannot fail" {
+    provide { extism_pdk.Host.Capture(r#"{"key":"b-1"}"#) } {
+        assert run_json({ (r: market.api.Release) -> market.api.Released => market.api.Released { units: r.key.len() } }) == 0
+        assert extism_pdk.Captured.output_text()? == r#"{"units":3}"#
+    }
+}
