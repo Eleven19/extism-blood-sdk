@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "feat/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  LLVM: 22
+  # The commit of Blood v0.0.28. The installer checks the SHA-256 of what it downloads.
+  BLOOD_INSTALLER: c3b7430d145ebedb7248e0b92a86780d14c8c211
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86-64
+            os: ubuntu-26.04
+          - name: macOS arm64
+            os: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install LLVM (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "clang-$LLVM" "lld-$LLVM"
+          echo "BLOOD_CC=/usr/bin/clang-$LLVM" >> "$GITHUB_ENV"
+          echo "BLOOD_WASM_LD=/usr/bin/wasm-ld-$LLVM" >> "$GITHUB_ENV"
+
+      - name: Install LLVM (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install "llvm@$LLVM" "lld@$LLVM"
+          echo "BLOOD_CC=$(brew --prefix "llvm@$LLVM")/bin/clang" >> "$GITHUB_ENV"
+          echo "BLOOD_WASM_LD=$(brew --prefix "lld@$LLVM")/bin/wasm-ld" >> "$GITHUB_ENV"
+
+      - name: Install Blood
+        run: |
+          version=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood)
+          curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_INSTALLER/tools/install/install.sh" \
+            -o "$RUNNER_TEMP/install-blood.sh"
+          sh "$RUNNER_TEMP/install-blood.sh" --version "$version"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - run: scripts/vendor_wasmtime.sh
+      - run: scripts/kernel.sh --check
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: blood test --asan
+      - run: blood test --tsan

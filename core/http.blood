@@ -1,0 +1,47 @@
+/// The HTTP requests of plug-ins.
+namespace extism
+
+/// A request of a plug-in, to a host that the manifest allows.
+@derive(Eq, Show)
+pub struct HttpRequest {
+    /// The address, in its normal form.
+    pub url: str
+    /// The method, in capital letters.
+    pub method: str = "GET"
+    pub headers: Vec<(str, str)> = []
+    pub body: Vec<u8> = []
+    /// The time that remains for the call of the plug-in, if it has a limit.
+    pub timeout_ms: Option<u64> = .None
+    /// The largest body that the plug-in accepts.
+    pub max_response_bytes: u64
+}
+
+/// The answer to an [[HttpRequest]].
+@derive(Eq, Show)
+pub struct HttpResponse {
+    pub status: u16
+    pub headers: Vec<(str, str)> = []
+    pub body: Vec<u8> = []
+}
+
+/// Why a request has no answer.
+@derive(Eq, Show)
+pub enum HttpError {
+    /// The program has no HTTP client for plug-ins. The package `extism.http` has one.
+    NoClient
+    BadRequest { message: str }
+    Failed { message: str }
+    Timeout
+    TooLarge { max_bytes: u64 }
+}
+
+/// The HTTP client for plug-ins. The SDK checks `allowed_hosts` before it calls this service.
+pub shareable service Http {
+    /// Sends the request and waits for the answer. A status such as 404 is an answer.
+    fn send(request: HttpRequest) -> HttpResponse fails { HttpError };
+}
+
+/// Refuses all requests.
+pub layer Http.Denied: Http {
+    fn send(_request: HttpRequest) -> HttpResponse fails { HttpError } { fail HttpError.NoClient }
+}

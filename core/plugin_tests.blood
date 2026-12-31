@@ -1,0 +1,147 @@
+namespace extism
+
+test "gives input and output" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(EDGE)?
+        defer Plugin.close(move p)
+        assert p.call_text("echo", "hi")? == "hi"
+        assert p.call_text("quiet", "hi")? == "hi"
+        assert p.call("echo", [])?.len() == 0
+    }
+}
+
+test "gives a large input and output" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(EDGE)?
+        defer Plugin.close(move p)
+        let big = Vec.filled<u8>(10_000_000, 7)
+        assert p.call("echo", big)? == big
+    }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+priv struct Point { priv x: i64, priv y: i64 }
+
+test "gives JSON" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(EDGE)?
+        defer Plugin.close(move p)
+        assert p.call_json<Point, Point>("echo", Point { x: 1, y: -2 })? == Point { x: 1, y: -2 }
+    }
+}
+
+test "gives the failure of a plug-in" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(EDGE)?
+        defer Plugin.close(move p)
+        let code: Result<str, CallError> = try p.call_text("code7", "")
+        assert code == Result.Err(CallError.Plugin { message: "the plug-in returned the code 7", code: 7 })
+        let says: Result<str, CallError> = try p.call_text("says", "hi")
+        assert says == Result.Err(CallError.Plugin { message: "hi", code: 1 })
+        assert p.call_text("echo", "after")? == "after"
+    }
+}
+
+test "refuses a function that it cannot call" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(EDGE)?
+        defer Plugin.close(move p)
+        let missing: Result<str, CallError> = try p.call_text("missing", "")
+        assert missing == Result.Err(CallError.NoFunction { name: "missing" })
+        let takes: Result<str, CallError> = try p.call_text("takes", "")
+        assert takes == Result.Err(CallError.BadSignature { name: "takes" })
+    }
+}
+
+test "refuses output of the wrong form" {
+    let text = r#"(module
+      (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
+      (import "extism:host/env" "store_u8" (func $store (param i64 i32)))
+      (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+      (func (export "ff") (local $at i64)
+        (local.set $at (call $alloc (i64.const 1)))
+        (call $store (local.get $at) (i32.const 255))
+        (call $out (local.get $at) (i64.const 1))))"#
+    provide { Live, std.Log.Null } {
+        let p = open_text(text)?
+        defer Plugin.close(move p)
+        assert p.call("ff", [])? == [255u8]
+        let bad: Result<str, CallError> = try p.call_text("ff", "")
+        assert bad == Result.Err(CallError.BadOutput { message: "the output is not UTF-8" })
+        let json: Result<Point, CallError> = try p.call_json<i64, Point>("ff", 1)
+        assert json is .Err(CallError.BadOutput { .. })
+    }
+}
+
+test "ignores output that is not in the memory" {
+    let text = r#"(module
+      (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+      (func (export "far") (call $out (i64.const 8) (i64.const 0x7fffffffffffffff))))"#
+    provide { Live, std.Log.Null } {
+        let p = open_text(text)?
+        defer Plugin.close(move p)
+        assert p.call("far", [])?.len() == 0
+    }
+}
+
+test "knows its functions" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(EDGE)?
+        defer Plugin.close(move p)
+        assert p.has("echo")
+        assert !p.has("missing")
+        assert !p.has("memory")
+    }
+}
+
+priv fn load_problem(text: str) -> str needs { Wasmtime } {
+    try {
+        let p = open_text(text)?
+        Plugin.close(move p)
+        "it loads"
+    } catch {
+        LoadError.Invalid { message } => message
+        e => "$e"
+    }
+}
+
+test "refuses a module that is not valid" {
+    provide { Live, std.Log.Null } {
+        assert load_problem("nope").contains("expected `(`")
+        assert load_problem("") != "it loads"
+    }
+}
+
+test "refuses an import that is not known" {
+    provide { Live, std.Log.Null } {
+        assert load_problem(SHOUT) == "the plug-in needs the function `shout` of `extism:host/user`"
+        let wrong = "(module (import \"extism:host/env\" \"alloc\" (func (param i32))))"
+        assert load_problem(wrong) == "the plug-in needs `alloc` of `extism:host/env` with a different type"
+    }
+}
+
+test "calls the constructors one time" {
+    let text = r#"(module
+      (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+      (global $n (mut i32) (i32.const 0))
+      (func (export "_initialize") (global.set $n (i32.add (global.get $n) (i32.const 1))))
+      (func (export "n") (result i32) (global.get $n)))"#
+    provide { Live, std.Log.Null } {
+        let p = open_text(text)?
+        defer Plugin.close(move p)
+        for _i in 0..2 {
+            let n: Result<str, CallError> = try p.call_text("n", "")
+            assert n == Result.Err(CallError.Plugin { message: "the plug-in returned the code 1", code: 1 })
+        }
+    }
+}
+
+test "opens and closes many plug-ins" {
+    provide { Live, std.Log.Null } {
+        for _i in 0..200 {
+            let p = open_text(SMALL)?
+            defer Plugin.close(move p)
+            assert p.call_text("empty", "x")? == ""
+        }
+    }
+}

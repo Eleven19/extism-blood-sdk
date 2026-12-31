@@ -1,0 +1,26 @@
+/// The functions of the host, and the values that go in and out of them.
+namespace extism
+
+/// The type of a parameter or of a result.
+@derive(Copy, Eq, Show)
+pub enum ValType {
+    /// Bytes or text in the memory of the plug-in. Extism passes its offset, an `i64`.
+    Block
+    I32
+    I64
+    F32
+    F64
+}
+
+/// A function that the host gives to a plug-in.
+@derive(Eq, Show)
+pub struct HostFn {
+    pub name: str
+    pub params: Vec<ValType> = [.Block]
+    pub result: Option<ValType> = .Some(.Block)
+    /// The module from which the plug-in imports the function.
+    pub module: str = "extism:host/user"
+}
+
+/// A function that takes one block and returns one block. This is the usual form.
+pub fn HostFn.block(name: str) -> HostFn { HostFn { name: name.clone() } }

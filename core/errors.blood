@@ -1,0 +1,43 @@
+/// What can go wrong.
+namespace extism
+
+/// Why a plug-in does not load.
+@derive(Eq, Show)
+pub enum LoadError {
+    /// The module is not valid Wasm, or it needs something that this host does not have.
+    Invalid { message: str }
+    /// The manifest is not correct.
+    BadManifest { message: str }
+    /// The module is not the one that the manifest describes.
+    BadHash { expected: str, actual: str }
+    /// Extism can do this, but this version of the SDK cannot.
+    Unsupported { what: str }
+}
+
+/// Why a call failed.
+///
+/// After `Plugin`, `NoFunction`, `BadSignature` and `BadOutput`, the plug-in keeps its state. After all others, the
+/// next call starts a new instance, which has the same config and variables.
+@derive(Eq, Show)
+pub enum CallError {
+    /// The plug-in reported an error, or returned a code that is not 0.
+    Plugin { message: str, code: i32 }
+    /// The plug-in did something that Wasm does not permit. `trap` is the number of the trap in Wasmtime, or -1.
+    Trap { message: str, trap: i32 }
+    /// The call took more time than the manifest allows.
+    Timeout { after_ms: u64 }
+    /// The plug-in does not export this function.
+    NoFunction { name: str }
+    /// The function takes parameters, or its result is not one `i32`.
+    BadSignature { name: str }
+    /// The answer of a host function has the wrong type, or the call has no closure for host functions.
+    BadReply { name: str }
+    /// The variables of the plug-in would need more memory than the manifest allows.
+    VarsFull { max_bytes: u64 }
+    /// The manifest does not allow requests to this host.
+    HttpNotAllowed { url: str }
+    /// The plug-in did not get an answer to its request.
+    Http { error: HttpError }
+    /// The output is not UTF-8, or not the JSON that the caller expects.
+    BadOutput { message: str }
+}

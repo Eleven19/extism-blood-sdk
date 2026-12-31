@@ -1,0 +1,53 @@
+/// The connection to Wasmtime. `shim.c` implements it.
+namespace extism
+
+/// A plug-in in C.
+@repr(transparent)
+@derive(Copy)
+priv struct Raw { priv raw: u64 }
+
+/// Wasmtime, which runs the Wasm code of plug-ins. Only this package can call its functions.
+pub shareable extern service Wasmtime {
+    priv fn new(max_pages: i64) -> Option<Raw> = "extism_blood_new"
+    priv fn define(p: Raw, module: [u8], name: [u8], params: [u8], result: u8) -> bool = "extism_blood_define"
+    priv fn load(p: Raw, wasm: [u8]) -> bool = "extism_blood_load"
+    priv fn has(p: Raw, name: [u8]) -> bool = "extism_blood_has"
+    priv fn start(p: Raw, name: [u8], input: [u8], timeout_ms: u64) -> i32 = "extism_blood_start"
+    priv fn answer(p: Raw, data: [u8]) -> i32 = "extism_blood_answer"
+    priv fn answer_number(p: Raw, bits: u64) -> i32 = "extism_blood_answer_number"
+    priv fn text(p: Raw, which: u32, mut out: [u8]) -> u64 = "extism_blood_text"
+    priv fn arg(p: Raw, i: u64, mut out: [u8]) -> u64 = "extism_blood_arg"
+    priv fn arg_number(p: Raw, i: u64) -> u64 = "extism_blood_arg_number"
+    priv fn code(p: Raw) -> i32 = "extism_blood_code"
+    priv fn trap(p: Raw) -> i32 = "extism_blood_trap"
+    priv fn remaining_ms(p: Raw) -> u64 = "extism_blood_remaining_ms"
+    priv fn abort(p: Raw) = "extism_blood_abort"
+    priv fn close(p: Raw) = "extism_blood_close"
+}
+
+/// The events of `Wasmtime.start` and `Wasmtime.answer`. `shim.c` has the same list.
+priv const DONE: i32 = 0
+priv const HOST_CALL: i32 = 1
+priv const TRAP: i32 = 2
+priv const TIMEOUT: i32 = 3
+priv const NO_FUNCTION: i32 = 4
+
+/// What `Wasmtime.text` can read.
+priv const OUTPUT: u32 = 0
+priv const ERROR: u32 = 1
+priv const FUNCTION: u32 = 2
+priv const MODULE: u32 = 3
+
+/// Calls `read` first for the length, and then for the bytes.
+priv fn read_all(read: (mut [u8]) -> u64) -> Vec<u8> {
+    let nothing: [u8; 0] = []
+    let bytes = Vec.filled<u8>(read(mut nothing), 0)
+    if !bytes.is_empty() { let _ = read(mut bytes) }
+    bytes
+}
+
+priv fn read_bytes(p: Raw, which: u32) -> Vec<u8> needs { Wasmtime } {
+    read_all({ mut out => Wasmtime.text(p, which, mut out) })
+}
+
+priv fn read_text(p: Raw, which: u32) -> str needs { Wasmtime } { std.text.from_utf8_lossy(read_bytes(p, which)) }

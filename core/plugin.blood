@@ -1,0 +1,79 @@
+/// Loads plug-ins and calls them.
+namespace extism
+
+/// Everything that a program needs to run plug-ins without HTTP.
+pub bundle Live = { Wasmtime, Http.Denied }
+
+/// A plug-in that is ready for calls. Close it with [[Plugin.close]].
+///
+/// A plug-in runs one call at a time. To run calls at the same time, open one plug-in for each task.
+pub linear struct Plugin {
+    priv raw: Raw
+}
+
+/// Loads the plug-in of `manifest`. `functions` are the functions of the host that it can call.
+pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plugin
+    needs { Wasmtime } fails { LoadError }
+{
+    let _ = functions
+    let raw = Wasmtime.new(-1) ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
+    errdefer Wasmtime.close(raw)
+    if !Wasmtime.load(raw, manifest.wasm) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
+    Plugin { raw }
+}
+
+/// Stops the plug-in and frees its memory.
+pub fn Plugin.close(move p: Plugin) needs { Wasmtime } {
+    let Plugin { raw } = move p
+    Wasmtime.close(raw)
+}
+
+/// Whether the plug-in exports the function `name`.
+pub fn Plugin.has(p: Plugin, name: str) -> bool needs { Wasmtime } { Wasmtime.has(p.raw, std.bytes.of_str(name)) }
+
+/// Calls the function `name` with `input`, and returns its output.
+pub fn Plugin.call(mut p: Plugin, name: str, input: [u8]) -> Vec<u8>
+    needs { Wasmtime, Http, std.Log } fails { CallError }
+{
+    let raw = p.raw
+    errdefer Wasmtime.abort(raw)
+    let event = Wasmtime.start(raw, std.bytes.of_str(name), input, 0)
+    if event == HOST_CALL { fail CallError.BadReply { name: read_text(raw, FUNCTION) } }
+    finish(raw, event, name)?
+}
+
+/// As [[Plugin.call]], for text.
+pub fn Plugin.call_text(mut p: Plugin, name: str, input: str) -> str
+    needs { Wasmtime, Http, std.Log } fails { CallError }
+{
+    text_of(p.call(name, std.bytes.of_str(input))?)?
+}
+
+/// As [[Plugin.call]], for types that derive `std.Json`.
+pub fn Plugin.call_json<I: std.Json, O: std.Json>(mut p: Plugin, name: str, input: I) -> O
+    needs { Wasmtime, Http, std.Log } fails { CallError }
+{
+    let output = p.call(name, std.bytes.of_str(std.json.encode(input)))?
+    std.json.decode_bytes<O>(output) catch { bad => fail CallError.BadOutput { message: "$bad" } }
+}
+
+priv fn text_of(move output: Vec<u8>) -> str fails { CallError } {
+    std.text.from_utf8(output) catch { std.Malformed { .. } => fail CallError.BadOutput { message: "the output is not UTF-8" } }
+}
+
+/// The output of a call that came to its end with `event`.
+priv fn finish(raw: Raw, event: i32, name: str) -> Vec<u8> needs { Wasmtime } fails { CallError } {
+    match event {
+        DONE => {
+            let message = read_text(raw, ERROR)
+            let code = Wasmtime.code(raw)
+            if message.is_empty() && code == 0 { return read_bytes(raw, OUTPUT) }
+            if message.is_empty() { message = "the plug-in returned the code $code" }
+            fail CallError.Plugin { message, code }
+        }
+        TRAP => fail CallError.Trap { message: read_text(raw, ERROR), trap: Wasmtime.trap(raw) }
+        TIMEOUT => fail CallError.Timeout { after_ms: 0 }
+        NO_FUNCTION => fail CallError.NoFunction { name: name.clone() }
+        _ => fail CallError.BadSignature { name: name.clone() }
+    }
+}
