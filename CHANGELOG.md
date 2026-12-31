@@ -2,9 +2,9 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-31
 
-This will be version 0.1.0, the first one. It is for Blood 0.0.28, on Linux x86-64 and macOS arm64.
+This is the first release. It is for Blood 0.0.28, on Linux x86-64 and macOS arm64.
 
 ### Added
 
