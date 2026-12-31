@@ -1,0 +1,25 @@
+/// Rents kayaks by the hour.
+namespace kayaks
+
+fn offers() -> Vec<market.api.Offer> {
+    [market.api.Offer { id: "river", title: "River kayak", cents: 1500, unit: "hour", stock: .Some(4) }]
+}
+
+fn book(order: market.api.Order) -> market.api.Booking
+    needs { market.pdk.Inventory, market.pdk.Payments } fails { market.pdk.NotBooked }
+{
+    let offer = market.pdk.find_offer(offers(), order.offer)?
+    let text = "${offer.title}, ${market.pdk.amount(order.count, offer.unit)}"
+    market.pdk.hold(offer)?
+    let receipt = market.pdk.charge(offer, order.count, text)?
+    market.api.Booking { text, receipt }
+}
+
+@export("register")
+pub fn export_register() -> i32 { provide { market.pdk.Live } { market.pdk.run_register("kayaks", "Kayaks") } }
+
+@export("offers")
+pub fn export_offers() -> i32 { provide { market.pdk.Live } { market.pdk.run_offers(offers()) } }
+
+@export("book")
+pub fn export_book() -> i32 { provide { market.pdk.Live } { market.pdk.run_book({ order => try book(order) }) } }

@@ -70,12 +70,14 @@ for plug in [plan["inventory"], *plan["rentals"], *plan["payments"]]:
     print(plug["module"], *(f"{name}={value}" for name, value in plug.get("config", {}).items()), sep="\t")
 PYTHON
 }
+count=0
 while IFS=$'\t' read -r -a words; do
-  "$work/market-check" "$work/shop/${words[0]}" "${words[@]:1}" || fail "${words[*]}: $(cat "$work/checks.txt")"
-done < <(plugs "$work/shop/market.json") >"$work/checks.txt"
-[ "$(grep -c '^ok: ' "$work/checks.txt")" -eq 11 ] || fail "the contract checks: $(cat "$work/checks.txt")"
+  line=$("$work/market-check" "$work/shop/${words[0]}" "${words[@]:1}") || fail "${words[*]}: $line"
+  count=$((count + 1))
+done < <(plugs "$work/shop/market.json")
+[ "$count" -eq 11 ] || fail "the contract check of $count plug-ins, and the plan has 11"
 # A card without its config is not a correct plug-in.
-if "$work/market-check" "$work/card.wasm" >"$work/checks.txt"; then fail "the contract check accepts a card without a config"; fi
+if "$work/market-check" "$work/card.wasm" >/dev/null; then fail "the contract check accepts a card without a config"; fi
 echo "ok: the contract check"
 
 # --- A session of the marketplace ---
@@ -140,3 +142,38 @@ stops no-inventory.json "broken.wasm: it does not load"
 stops no-payment.json "no payment plug-in that works"
 stops missing.json "missing.json"
 echo "ok: the program stops"
+
+# --- A new plug-in, with the same marketplace ---
+
+hash_of() { shasum -a 256 "$1" 2>/dev/null || sha256sum "$1"; }
+before=$(hash_of "$work/market")
+
+# Follows docs/rental.md in a copy of the repository.
+mkdir "$work/repository"
+git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf - | tar xf - -C "$work/repository"
+(
+  cd "$work/repository" && cp -R docs/kayaks examples/market/kayaks || exit 1
+  "${PYTHON:-python3}" - workspace.blood <<'PYTHON'
+import sys
+path = sys.argv[1]
+text = open(path).read()
+member = '"examples/market/jetskis", '
+assert member in text
+open(path, "w").write(text.replace(member, member + '"examples/market/kayaks", '))
+PYTHON
+  blood lint kayaks && blood test kayaks && blood build kayaks --target wasm32-unknown-unknown --emit cdylib -o "$work/shop/dist/kayaks.wasm"
+) || fail "the new plug-in"
+"${PYTHON:-python3}" - "$work/shop/market.json" <<'PYTHON'
+import json, sys
+plan = json.load(open(sys.argv[1]))
+plan["rentals"].append({"module": "dist/kayaks.wasm"})
+json.dump(plan, open(sys.argv[1], "w"))
+PYTHON
+"$work/market-check" "$work/shop/dist/kayaks.wasm" || fail "the contract check of the new plug-in"
+printf '%s\n' offers "book kayaks/river 3 Ada visa pay.number=4242424242424242" |
+  "$work/market" "$work/shop/market.json" >"$work/session.txt" 2>/dev/null
+grep -q '^kayaks/river .* 15.00 per hour  4 left$' "$work/session.txt" || fail "the new offer: $(cat "$work/session.txt")"
+[ "$(tail -n 1 "$work/session.txt")" = 'booked b-1: River kayak, 3 hours, 45.00, receipt visa-1' ] ||
+  fail "the new booking: $(cat "$work/session.txt")"
+[ "$(hash_of "$work/market")" = "$before" ] || fail "the program changed"
+echo "ok: a new plug-in without a new program"

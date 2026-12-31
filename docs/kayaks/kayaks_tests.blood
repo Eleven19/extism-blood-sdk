@@ -1,0 +1,8 @@
+namespace kayaks
+
+test "books a kayak" {
+    provide { market.pdk.Inventory.Fake(market.api.Held.Ok), market.pdk.Payments.Fake({ move c => market.api.Paid.Ok { receipt: "r-${c.cents}" } }) } {
+        let booking = book(market.api.Order { offer: "river", count: 3, customer: "Ada" })?
+        assert booking == market.api.Booking { text: "River kayak, 3 hours", receipt: "r-4500" }
+    }
+}

@@ -1,0 +1,7 @@
+/// A plug-in that rents kayaks by the hour.
+Package {
+    name: "kayaks"
+    caps: []
+    deps: [Dep { name: "market.api", caps: [] }, Dep { name: "market.pdk", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["register", "offers", "book"] }
+}
