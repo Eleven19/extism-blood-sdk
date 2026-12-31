@@ -35,6 +35,8 @@ Other Extism hosts use the same format:
 
 ## WASI
 
+[Run a WASI command](wasi.md) shows how to build a guest and give it access to a folder.
+
 A module built for `wasm32-wasip1` can import functions from `wasi_snapshot_preview1`. To supply these functions,
 call [`with_wasi()`](reference.md#manifestwith_wasi) before you open the plug-in. This enables WASI Preview 1 for all
 modules in the plug-in. It does not give them your arguments, environment, standard streams or folders.
@@ -42,6 +44,9 @@ modules in the plug-in. It does not give them your arguments, environment, stand
 For a trusted plug-in, use [`with_wasi_output()`](reference.md#manifestwith_wasi_output) to enable WASI and let
 the plug-in write directly to your program's standard output and standard error. These bytes do not become the result
 of `Plugin.call`. Standard input stays closed.
+
+![A guest writes Hello! in both cases. The with_wasi option discards the output. The with_wasi_output option sends
+the message to the host’s terminal. Both settings require separate permission for folder access.](pictures/wasi-output.svg)
 
 This example gives the plug-in read access to one folder and its contents. The plug-in sees it as `/data`.
 

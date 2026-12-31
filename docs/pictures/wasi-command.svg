@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 350">
+<!-- The command returns no Extism output. Its two streams go to the terminal. -->
+<rect class="p-shadow" x="12" y="14" width="152" height="160" rx="14"/>
+<rect class="p-room-host" x="8" y="9" width="152" height="160" rx="14"/>
+<use href="#cast-host" x="42" y="19" width="84" height="107"/>
+<text class="p-mid p-code" x="84" y="151">wasi_host</text>
+<rect class="p-shadow" x="442" y="14" width="150" height="160" rx="14"/>
+<rect class="p-room-plug" x="438" y="9" width="150" height="160" rx="14"/>
+<use href="#cast-plugin" x="471" y="19" width="84" height="107"/>
+<text class="p-mid p-code" x="513" y="151">wasi_guest</text>
+<rect class="p-wall-fill" x="432" y="10" width="12" height="40" rx="3"/>
+<rect class="p-wall-fill" x="432" y="75" width="12" height="44" rx="3"/>
+<rect class="p-wall-fill" x="432" y="144" width="12" height="24" rx="3"/>
+<path class="p-line-shine" d="M435 13V46M435 78V116M435 147V164"/>
+<text class="p-mid p-code p-answer" x="297" y="48">_start</text>
+<path class="p-line-answer" d="M165 62H464" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid" x="297" y="117">Empty result</text>
+<path class="p-line-ask" d="M464 131H165" marker-end="url(#cast-to-host)"/>
+<path class="p-line-ask" d="M513 176V209" marker-end="url(#cast-to-host)"/>
+
+<!-- Terminal, with a small sailboat and the two lines of the read-only run. -->
+<rect class="p-shadow" x="12" y="220" width="580" height="122" rx="14"/>
+<rect class="p-room-plain" x="8" y="215" width="580" height="122" rx="14"/>
+<path class="p-soft" d="M9 249V230Q9 216 23 216H573Q587 216 587 230V249Z"/>
+<circle class="p-ask-mid" cx="30" cy="232" r="5"/>
+<circle class="p-hat-lo" cx="48" cy="232" r="5"/>
+<circle class="p-answer-mid" cx="66" cy="232" r="5"/>
+<text class="p-mid" x="298" y="239">Terminal</text>
+<text class="p-code p-answer" x="28" y="282">stdout</text>
+<text class="p-code" x="135" y="282">Boarding pass for Ada</text>
+<text class="p-code p-ask" x="28" y="317">stderr</text>
+<text class="p-code" x="135" y="317">Could not create pass.txt</text>
+<use href="#cast-sailboat" x="485" y="252" width="84" height="75"/>
+</svg>

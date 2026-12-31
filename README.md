@@ -93,7 +93,7 @@ The table describes the source in this branch. The commands above install the pu
 | Host functions | Yes |
 | HTTP | Yes, with TLS 1.3 and without redirects |
 | Limits for time, memory, variables and HTTP answers | Yes |
-| [WASI Preview 1](docs/manifest.md#wasi) | Off by default. The host can give read or write access to selected folders |
+| [WASI Preview 1](docs/wasi.md) | Off by default. The host can give read or write access to selected folders |
 | [Linked modules and downloads](docs/manifest.md#more-than-one-module) | Yes, with a separate list of download hosts |
 | [Fuel](docs/limits.md#fuel) and [cancellation](docs/tasks.md#stop-a-call) | Yes |
 | Compile once and open many instances | Yes, with `CompiledPlugin` |
@@ -107,6 +107,7 @@ The table describes the source in this branch. The commands above install the pu
 blood check && blood lint && blood test
 blood test --asan                            # Linux and macOS
 blood test --tsan                            # Linux and macOS
+python3 examples/wasi/check.py               # runs the WASI host and guest
 scripts/acceptance.sh                        # compares with other Extism hosts
 scripts/readme_test.sh                       # follows this README in an empty folder
 cd site && blood check && blood lint && blood test

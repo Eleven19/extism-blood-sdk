@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400">
+<g clip-path="url(#cast-harbor-clip)">
+<!-- The harbor beyond the ticket office. -->
+<rect width="600" height="171" fill="url(#cast-grad-sky)"/>
+<circle class="p-star p-faint" cx="85" cy="66" r="49"/>
+<circle class="p-star" cx="85" cy="66" r="34"/>
+<path class="p-cloud" d="M-10 90Q-2 72 19 74C25 50 62 49 68 75Q91 68 100 84Q116 82 121 96H-10ZM214 75Q219 62 235 63Q238 54 250 55C259 33 294 40 296 60Q313 58 323 75Z"/>
+<path class="p-line-quiet" d="M151 51Q158 44 165 52Q171 42 180 45M192 32Q198 28 203 34Q207 27 214 29M181 73Q185 68 190 73Q195 67 201 70"/>
+<path class="p-sea p-faint" d="M-5 117Q41 107 97 141Q148 114 210 145Q263 108 304 117T377 122V171H-5Z"/>
+<path class="p-sea p-dim" d="M-5 145L45 136L116 158Q171 135 245 153L338 125V168H-5Z"/>
+<rect y="164" width="600" height="236" fill="url(#cast-grad-sea)"/>
+<path class="p-wave" d="M16 179H75L59 183H27ZM190 172H295L267 176H203ZM260 219H330L315 222H264ZM527 188H609V192H552ZM24 238H94L80 242H39Z"/>
+<path class="p-line-shine" d="M0 209Q11 202 22 209T44 209M273 244Q283 237 293 244T313 244M556 227Q564 221 572 227T588 227"/>
+<use href="#cast-sailboat" x="57" y="90" width="98" height="87"/>
+<path class="p-wave" d="M43 170Q64 167 85 172T131 172T174 172Q157 178 133 176T88 176T43 170Z"/>
+<use href="#cast-sailboat" x="257" y="117" width="65" height="58"/>
+
+<!-- A wooden pier and its reflection. -->
+<path class="p-wood-lo" d="M0 334H600V360H0ZM25 358H46V394H25ZM203 358H224V389H203ZM390 358H411V396H390ZM553 358H574V388H553Z"/>
+<path class="p-wood" d="M0 341H600V353H0ZM25 360H37V394H25ZM203 360H215V389H203ZM390 360H402V396H390ZM553 360H565V388H553Z"/>
+<path class="p-wave" d="M2 393L43 391L68 395L39 397ZM174 390L202 386L253 388L217 392ZM371 398L407 393L435 396L400 400ZM534 388L571 385L596 390L552 391Z"/>
+<rect class="p-wood-hi" y="265" width="600" height="76"/>
+<path class="p-line-wood" d="M0 278H600M0 295H600M0 315H600M62 265L48 278M160 278L145 295M100 295L79 315M225 315L218 341M321 278L325 295M438 315L449 341M563 295L585 315"/>
+<path class="p-line-shine p-dim" d="M5 317H76M90 317H208M4 297H93M265 317H326M457 317H590"/>
+<path class="p-line-wood p-dim" d="M18 330Q85 325 102 330T168 330M255 329H272M477 333Q506 326 535 331M12 286H30"/>
+<path class="p-line-wood" d="M7 241Q56 272 114 241Q190 271 294 241"/>
+<rect class="p-wood-lo" x="106" y="230" width="18" height="43" rx="4"/>
+<rect class="p-wood" x="106" y="230" width="11" height="43" rx="3"/>
+<ellipse class="p-hat-lo" cx="115" cy="230" rx="9" ry="4"/>
+<path class="p-line-eye" d="M106 238H124M106 243H124"/>
+
+<!-- Host and guest at the counter. -->
+<ellipse class="p-shadow" cx="437" cy="312" rx="150" ry="14"/>
+<rect class="p-answer-lo" x="319" y="86" width="246" height="226" rx="6"/>
+<rect class="p-answer-mid" x="319" y="86" width="234" height="222" rx="4"/>
+<rect class="p-win-bg" x="334" y="109" width="203" height="117" rx="5"/>
+<rect class="p-win-pane" x="340" y="116" width="191" height="106" rx="3"/>
+<path class="p-shine-soft" d="M343 170L388 118H419L343 206ZM486 220L531 167V198L512 220Z"/>
+<use href="#cast-host" x="345" y="118" width="92" height="117"/>
+<use href="#cast-plugin" x="437" y="121" width="89" height="113"/>
+<path class="p-shade" d="M319 113H565V142H319ZM319 227H565V242H319Z"/>
+<rect class="p-wood-lo" x="305" y="217" width="272" height="13" rx="4"/>
+<rect class="p-wood-hi" x="305" y="215" width="272" height="8" rx="3"/>
+<path class="p-line-siding" d="M320 253H553M320 274H553M320 295H553"/>
+<rect class="p-answer-lo" x="388" y="246" width="143" height="45" rx="7"/>
+<rect class="p-card" x="385" y="242" width="143" height="45" rx="7"/>
+<circle class="p-soft-lo" cx="395" cy="264" r="3"/>
+<circle class="p-soft-lo" cx="518" cy="264" r="3"/>
+<text class="p-mid p-code" x="457" y="271">pass.txt</text>
+
+<!-- Scalloped awning and sign. -->
+<path class="p-answer-mid" d="M327 65H555L581 107H301Z"/>
+<path class="p-eye" d="M352 65H378L363 107H332ZM403 65H428L425 107H394ZM454 65H479L488 107H457ZM504 65H530L550 107H519Z"/>
+<path class="p-answer-lo" d="M301 106H332V111A15.5 15.5 0 0 1 301 111ZM363 106H394V111A15.5 15.5 0 0 1 363 111ZM425 106H457V111A16 16 0 0 1 425 111ZM488 106H519V111A15.5 15.5 0 0 1 488 111ZM550 106H581V111A15.5 15.5 0 0 1 550 111Z"/>
+<path class="p-eye" d="M332 106H363V111A15.5 15.5 0 0 1 332 111ZM394 106H425V111A15.5 15.5 0 0 1 394 111ZM457 106H488V111A15.5 15.5 0 0 1 457 111ZM519 106H550V111A15.5 15.5 0 0 1 519 111Z"/>
+<path class="p-shine-soft" d="M327 65H555L563 78H319Z"/>
+<rect class="p-wood-lo" x="344" y="20" width="195" height="52" rx="12"/>
+<rect class="p-wood-hi" x="344" y="16" width="195" height="52" rx="12"/>
+<rect class="p-card" x="350" y="22" width="183" height="40" rx="8"/>
+<text class="p-mid" x="441" y="49">Boarding passes</text>
+
+<!-- The queue and Ada's pass. -->
+<use href="#cast-ben" x="4" y="163" width="111" height="141"/>
+<use href="#cast-ada" x="122" y="139" width="143" height="182"/>
+<g transform="rotate(-9 294 238)">
+<use href="#cast-boarding-pass" x="223" y="206" width="144" height="64"/>
+<text class="p-mid" x="307" y="243">Ada</text>
+</g>
+<ellipse class="p-shadow" cx="109" cy="311" rx="34" ry="6"/>
+<rect class="p-line-pupil" x="97" y="253" width="20" height="17" rx="5"/>
+<rect class="p-wood-lo" x="78" y="263" width="58" height="47" rx="7"/>
+<rect class="p-hat-lo" x="78" y="263" width="52" height="43" rx="7"/>
+<path class="p-wood-lo" d="M86 263H93V306H86ZM114 263H121V306H114Z"/>
+<path class="p-shine-soft" d="M78 272Q78 263 86 263H124Q130 263 130 270V274H78Z"/>
+<circle class="p-star" cx="104" cy="287" r="8"/>
+<path class="p-line-pupil" d="M100 289H108L104 283V289"/>
+</g>
+</svg>

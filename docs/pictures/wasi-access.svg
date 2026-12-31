@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 302">
+<!-- The same guest with three different directory grants. -->
+<rect class="p-shadow" x="10" y="12" width="186" height="280" rx="14"/>
+<rect class="p-shadow" x="210" y="12" width="186" height="280" rx="14"/>
+<rect class="p-shadow" x="410" y="12" width="186" height="280" rx="14"/>
+<rect class="p-room-plain" x="6" y="7" width="186" height="280" rx="14"/>
+<rect class="p-room-plain" x="206" y="7" width="186" height="280" rx="14"/>
+<rect class="p-room-plain" x="406" y="7" width="186" height="280" rx="14"/>
+<text class="p-mid" x="99" y="38">No folder</text>
+<text class="p-mid" x="299" y="38">Read only</text>
+<text class="p-mid" x="499" y="38">Read and write</text>
+
+<!-- A shut hatch, then one way through the wall, then both ways. -->
+<use href="#cast-plugin-sorry" x="57" y="47" width="84" height="107"/>
+<use href="#cast-plugin" x="257" y="47" width="84" height="107"/>
+<use href="#cast-plugin" x="457" y="47" width="84" height="107"/>
+<rect class="p-wall-fill" x="17" y="163" width="164" height="11" rx="3"/>
+<rect class="p-wall-fill" x="217" y="163" width="32" height="11" rx="3"/>
+<rect class="p-wall-fill" x="277" y="163" width="104" height="11" rx="3"/>
+<rect class="p-wall-fill" x="417" y="163" width="32" height="11" rx="3"/>
+<rect class="p-wall-fill" x="477" y="163" width="44" height="11" rx="3"/>
+<rect class="p-wall-fill" x="549" y="163" width="32" height="11" rx="3"/>
+<path class="p-line-shine" d="M20 166H178M220 166H246M280 166H378M420 166H446M480 166H518M552 166H578"/>
+<rect class="p-hat-lo" x="86" y="158" width="26" height="23" rx="5"/>
+<path class="p-line" d="M92 158V155A7 7 0 0 1 106 155V158"/>
+<rect class="p-hat-light" x="86" y="158" width="26" height="20" rx="5"/>
+<path class="p-line" d="M99 166V171"/>
+<path class="p-line-answer" d="M263 192V157Q263 150 272 145" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M463 192V157Q463 150 472 145" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-ask" d="M526 145Q535 150 535 157V192" marker-end="url(#cast-to-host)"/>
+
+<!-- The input stays on the host. Only the last guest can save a ticket. -->
+<use href="#cast-paper" class="p-dim" x="73" y="194" width="52" height="59"/>
+<use href="#cast-paper" x="237" y="194" width="52" height="59"/>
+<use href="#cast-paper" x="437" y="194" width="52" height="59"/>
+<rect class="p-room-plain p-dash" x="308" y="205" width="54" height="34" rx="5"/>
+<path class="p-line-ask" d="M327 214L343 230M343 214L327 230"/>
+<g transform="rotate(-8 535 222)">
+<rect class="p-shadow" x="505" y="207" width="65" height="38" rx="5"/>
+<path class="p-hat-lo" d="M503 203H568V216A6 6 0 0 0 568 228V241H503V228A6 6 0 0 0 503 216Z"/>
+<path class="p-hat-light" d="M503 203H568V214A6 6 0 0 0 568 226V238H503V226A6 6 0 0 0 503 214Z"/>
+<path class="p-line-wood p-dash" d="M551 205V236"/>
+<path class="p-line" d="M516 229H540M519 224H538L535 228H522ZM528 220V210L535 220Z"/>
+</g>
+<text class="p-mid" x="99" y="273">No name</text>
+<text class="p-mid" x="299" y="273">Read name</text>
+<text class="p-mid" x="499" y="273">Save pass</text>
+</svg>

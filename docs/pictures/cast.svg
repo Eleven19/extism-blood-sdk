@@ -61,4 +61,15 @@
 
 <!-- A hut of the harbor, with eaves shadow, siding, framed window and sill. -->
 <symbol id="cast-hut" viewBox="0 0 106 128"><rect class="p-ask-ground" x="8" y="38" width="90" height="88" rx="3"/><path class="p-line-siding" d="M8 58H98M8 78H98M8 98H98"/><rect class="p-shade" x="8" y="38" width="90" height="9"/><path class="p-ask-mid" d="M53 2L0 40H106Z"/><path class="p-ask-hi p-faint" d="M53 2L0 40H53Z"/><rect class="p-ask-lo" x="0" y="38" width="106" height="4" rx="1.5"/><rect class="p-win-bg" x="14" y="49" width="78" height="48" rx="3"/><rect class="p-win-pane" x="16.5" y="51.5" width="73" height="43" rx="2"/><rect class="p-wood" x="12" y="95" width="82" height="4.5" rx="2"/></symbol>
+<!-- The paper pass at the dock. The drawing adds the passenger's name. -->
+<symbol id="cast-boarding-pass" viewBox="0 0 170 76">
+<rect class="p-shadow" x="6" y="8" width="162" height="66" rx="9"/>
+<path class="p-hat-lo" d="M11 6H156Q165 6 165 15V31A9 9 0 0 0 165 49V63Q165 72 156 72H11Q2 72 2 63V49A9 9 0 0 0 2 31V15Q2 6 11 6Z"/>
+<path class="p-hat-light" d="M11 2H156Q165 2 165 11V27A9 9 0 0 0 165 45V59Q165 68 156 68H11Q2 68 2 59V45A9 9 0 0 0 2 27V11Q2 2 11 2Z"/>
+<rect class="p-card" x="15" y="10" width="117" height="50" rx="5"/>
+<use href="#cast-sailboat" x="17" y="12" width="51" height="46"/>
+<path class="p-line-wood p-dash" d="M140 4V66"/>
+<path class="p-line-pupil" d="M147 14V21M151 14V21M147 49V56M151 49V56"/>
+<path class="p-line-quiet p-dim" d="M77 19H121M77 51H121"/>
+</symbol>
 </svg>

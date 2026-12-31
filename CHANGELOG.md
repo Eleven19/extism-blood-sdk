@@ -6,6 +6,7 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- An illustrated guide to WASI Preview 1 with a Blood host and guest, and file access checks in CI.
 - Opt-in WASI Preview 1 with read-only or writable folders, guest exit codes and Haskell initialization.
 - Linked modules, SHA-256 checks for dependencies and module downloads from hosts that the program permits.
 - Separate fuel budgets for initialization and calls, fuel use, cancellation from a task and reusable compiled modules.

@@ -1,0 +1,23 @@
+namespace wasi_guest
+
+extern service Dock {
+    fn read(mut bytes: [u8]) -> i32 = "read_name"
+    fn save(bytes: [u8]) -> bool = "save_pass"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { Dock } {
+        let bytes = Vec.filled<u8>(65, 0)
+        let n = Dock.read(mut bytes)
+        if n <= 0 || n > 64 {
+            std.sys.Stdio.eprintln("Cannot read a name of 1 to 64 bytes from name.txt")
+            return
+        }
+        let name = std.text.from_utf8_lossy(bytes[0..n.to_u64()])
+        let pass = "Boarding pass for ${name.trim()}\n"
+        std.sys.Stdio.write_out(pass)?
+        if !Dock.save(std.bytes.of_str(pass)) {
+            std.sys.Stdio.eprintln("Could not create pass.txt")
+        }
+    }
+}

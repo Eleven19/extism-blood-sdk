@@ -1,0 +1,8 @@
+Package {
+    name: "wasi_guest"
+    entry: "wasi_guest.main"
+    ffi: Ffi {
+        symbols: ["read_name", "save_pass"]
+        common: Link { c_sources: ["files.c"] }
+    }
+}
