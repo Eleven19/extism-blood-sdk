@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 330">
+<!-- Left: Component Model (two components directly connected inside one file) -->
+<rect class="p-shadow" x="10" y="14" width="276" height="306" rx="14"/>
+<rect class="p-room-plain" x="6" y="10" width="276" height="306" rx="14"/>
+<text class="p-mid" x="144" y="38">Component Model</text>
+
+<!-- Outer composed Wasm file box -->
+<rect class="p-room-plug p-dash" x="24" y="56" width="240" height="202" rx="12"/>
+<text class="p-mid p-quiet" x="144" y="80">One composed file</text>
+
+<!-- Two components connected directly -->
+<rect class="p-card" x="40" y="100" width="84" height="122" rx="10"/>
+<use href="#cast-plugin" x="54" y="110" width="56" height="71"/>
+<text class="p-mid" x="82" y="206">Part A</text>
+
+<rect class="p-card" x="164" y="100" width="84" height="122" rx="10"/>
+<use href="#cast-plugin" x="178" y="110" width="56" height="71"/>
+<text class="p-mid" x="206" y="206">Part B</text>
+
+<path class="p-line-ask" d="M126 160H158" marker-end="url(#cast-to-host)"/>
+<text class="p-mid p-quiet" x="144" y="294">Connected directly</text>
+
+<!-- Right: Extism (two separate plug-ins through the host) -->
+<rect class="p-shadow" x="314" y="14" width="280" height="306" rx="14"/>
+<rect class="p-room-host" x="310" y="10" width="280" height="306" rx="14"/>
+<text class="p-mid" x="450" y="38">Extism</text>
+
+<!-- Host at top center -->
+<use href="#cast-host" x="412" y="54" width="76" height="97"/>
+<text class="p-mid" x="450" y="168">The host</text>
+
+<!-- Two separate plug-in rooms at bottom -->
+<rect class="p-room-plug" x="326" y="198" width="112" height="76" rx="10"/>
+<rect class="p-wall-fill" x="326" y="194" width="38" height="7" rx="2"/>
+<rect class="p-wall-fill" x="394" y="194" width="44" height="7" rx="2"/>
+<use href="#cast-plugin" x="334" y="206" width="46" height="58"/>
+<text x="386" y="244">A</text>
+
+<rect class="p-room-plug" x="462" y="198" width="112" height="76" rx="10"/>
+<rect class="p-wall-fill" x="462" y="194" width="44" height="7" rx="2"/>
+<rect class="p-wall-fill" x="536" y="194" width="38" height="7" rx="2"/>
+<use href="#cast-plugin" x="470" y="206" width="46" height="58"/>
+<text x="524" y="244">B</text>
+
+<!-- Arrows only through the host -->
+<path class="p-line-ask" d="M380 202V138H410" marker-end="url(#cast-to-host)"/>
+<path class="p-line-answer" d="M490 138H520V198" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-quiet" x="450" y="298">Only through the host</text>
+</svg>

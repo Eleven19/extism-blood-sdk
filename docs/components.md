@@ -26,6 +26,9 @@ you decide.
 They are not equal. The Component Model describes how components fit together, and tools can check it before a program runs.
 With Extism, a wrong type is a failed call in the running program.
 
+![Two designs side by side. Left, Component Model: Part A and Part B sit inside one composed file and connect directly. Right,
+Extism: plug-in A and plug-in B sit in separate rooms behind walls and talk only through the host.](pictures/composed.svg)
+
 ## What you must do with Extism
 
 This is the list of what the marketplace adds. If you use Extism for plug-ins that use each other, you need an answer to each
@@ -56,12 +59,9 @@ tools which connect components are "in their early stages".
 
 There is a third way, and it is the simplest. No plug-in uses another one. The host calls them one after the other:
 
-```text
-host -> jetskis    quote(order)         -> the text and the price
-host -> inventory  take(key, item)
-host -> visa       pay(key, price)
-host -> jetskis    confirm(receipt)     -> the text for the customer
-```
+![The host calls three plug-ins in order, each behind its own wall. 1. The host calls quote(order) on Jet skis and gets back
+the text and price. 2. The host calls take(key, item) on Inventory. 3. The host calls pay(key, price) on Visa and gets back
+a receipt. 4. The host calls confirm(receipt) on Jet skis for the customer text.](pictures/each-step.svg)
 
 There is no closure and no call inside a call. Each plug-in has its own time limit, and a payment plug-in that is slow does
 not use the time of the rental plug-in. The host can write each step to a disk.

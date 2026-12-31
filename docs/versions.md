@@ -9,6 +9,9 @@ sees both sides, so the contract needs a number.
 
 Each plug-in says which version of the contract it uses. The kit writes it, so an author cannot forget it:
 
+![The host accepts contract version 1. At register, a plug-in with api 2 is refused and not used, while two plug-ins with
+api 1 connect through the wall and work.](pictures/versions.svg)
+
 ```blood examples/market/api/api.blood#VERSION,Registration
 ```
 

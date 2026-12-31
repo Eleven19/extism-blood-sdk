@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 340">
+<!-- Shadows -->
+<rect class="p-shadow" x="10" y="14" width="184" height="316" rx="14"/>
+<rect class="p-shadow" x="394" y="14" width="200" height="146" rx="14"/>
+<rect class="p-shadow" x="394" y="182" width="200" height="146" rx="14"/>
+
+<!-- Host room with step list (reverse order undo) -->
+<rect class="p-room-host" x="6" y="10" width="184" height="316" rx="14"/>
+<use href="#cast-host" x="56" y="24" width="84" height="107"/>
+<text class="p-mid" x="98" y="150">The host</text>
+
+<rect class="p-card" x="22" y="170" width="152" height="114" rx="10"/>
+<text class="p-mid" x="98" y="194">Steps list</text>
+<text class="p-code" x="42" y="228">1. Held</text>
+<text class="p-code" x="42" y="262">2. Paid</text>
+<path class="p-line-answer" d="M148 260V218" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-quiet" x="98" y="310">Last step first</text>
+
+<!-- Payment room (sleeping after keeping the money) -->
+<rect class="p-room-plug" x="390" y="10" width="200" height="146" rx="14"/>
+<rect class="p-wall-fill" x="385" y="10" width="10" height="54" rx="2"/>
+<rect class="p-wall-fill" x="385" y="96" width="10" height="60" rx="2"/>
+<use href="#cast-plugin-asleep" x="410" y="24" width="76" height="97"/>
+<use href="#cast-card" x="500" y="42" width="66" height="46"/>
+<text class="p-mid" x="533" y="114">Payment</text>
+<text class="p-mid p-quiet" x="494" y="142">Kept money, sleeps</text>
+
+<!-- Inventory room -->
+<rect class="p-room-plug" x="390" y="178" width="200" height="146" rx="14"/>
+<rect class="p-wall-fill" x="385" y="178" width="10" height="54" rx="2"/>
+<rect class="p-wall-fill" x="385" y="264" width="10" height="60" rx="2"/>
+<use href="#cast-plugin" x="410" y="194" width="76" height="97"/>
+<use href="#cast-boxes" x="500" y="206" width="66" height="52"/>
+<text class="p-mid" x="533" y="284">Inventory</text>
+
+<!-- Undo arrows from host: 1 refund, 2 release -->
+<path class="p-line-answer" d="M196 80H404" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-code p-answer" x="290" y="68">1 refund(key)</text>
+
+<path class="p-line-answer" d="M196 248H404" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-code p-answer" x="290" y="236">2 release(key)</text>
+</svg>

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 326">
+<!-- Shadows -->
+<rect class="p-shadow" x="10" y="42" width="166" height="244" rx="14"/>
+<rect class="p-shadow" x="386" y="14" width="208" height="86" rx="12"/>
+<rect class="p-shadow" x="386" y="122" width="208" height="86" rx="12"/>
+<rect class="p-shadow" x="386" y="230" width="208" height="86" rx="12"/>
+
+<!-- Host room: accepts version 1 -->
+<rect class="p-room-host" x="6" y="38" width="166" height="244" rx="14"/>
+<use href="#cast-host" x="40" y="64" width="98" height="125"/>
+<text class="p-mid" x="89" y="218">The host</text>
+<rect class="p-pill-answer" x="26" y="234" width="126" height="32" rx="10"/>
+<text class="p-mid p-code p-answer" x="89" y="256">accepts 1</text>
+
+<!-- Plug-in 1: api 2 (refused before use) -->
+<rect class="p-room-plug" x="382" y="10" width="208" height="86" rx="12"/>
+<rect class="p-wall-fill" x="377" y="10" width="9" height="86" rx="2"/>
+<use href="#cast-plugin-sorry" x="398" y="18" width="54" height="69"/>
+<rect class="p-pill-ask" x="466" y="22" width="106" height="30" rx="8"/>
+<text class="p-mid p-code p-ask" x="519" y="43">api: 2</text>
+<text class="p-mid p-ask" x="519" y="78">Not used</text>
+
+<!-- Blocked check arrow -->
+<path class="p-line-quiet p-dash" d="M178 96L320 53"/>
+<path class="p-line-ask" d="M312 43L332 63M332 43L312 63"/>
+<text class="p-mid p-code p-ask" x="246" y="38">register: 2</text>
+
+<!-- Plug-in 2: api 1 (works) -->
+<rect class="p-room-plug" x="382" y="118" width="208" height="86" rx="12"/>
+<rect class="p-wall-fill" x="377" y="118" width="9" height="28" rx="2"/>
+<rect class="p-wall-fill" x="377" y="176" width="9" height="28" rx="2"/>
+<use href="#cast-plugin" x="398" y="126" width="54" height="69"/>
+<rect class="p-pill-answer" x="466" y="130" width="106" height="30" rx="8"/>
+<text class="p-mid p-code p-answer" x="519" y="151">api: 1</text>
+<text class="p-mid p-answer" x="519" y="186">Works</text>
+<path class="p-line-answer" d="M178 161H392" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-code p-answer" x="276" y="151">register: 1</text>
+
+<!-- Plug-in 3: api 1 (works) -->
+<rect class="p-room-plug" x="382" y="226" width="208" height="86" rx="12"/>
+<rect class="p-wall-fill" x="377" y="226" width="9" height="28" rx="2"/>
+<rect class="p-wall-fill" x="377" y="284" width="9" height="28" rx="2"/>
+<use href="#cast-plugin" x="398" y="234" width="54" height="69"/>
+<rect class="p-pill-answer" x="466" y="238" width="106" height="30" rx="8"/>
+<text class="p-mid p-code p-answer" x="519" y="259">api: 1</text>
+<text class="p-mid p-answer" x="519" y="294">Works</text>
+<path class="p-line-answer" d="M178 232L390 269" marker-end="url(#cast-to-plugin)"/>
+</svg>

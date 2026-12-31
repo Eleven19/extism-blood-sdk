@@ -10,6 +10,9 @@ customer paid and has no jet ski. No plug-in can repair that, because none of th
 A rental plug-in waits while the inventory and the payment plug-in work. Its time limit includes their time, so it must be
 larger than their limits together:
 
+![Time bars from 0 to 5 seconds. The rental plug-in bar is 5 seconds wide, RENTAL_MS. Below it sit two 1-second bars,
+SERVICE_MS: one for the inventory and one for the payment plug-in.](pictures/time.svg)
+
 ```blood examples/market/host/load.blood#RENTAL_MS,SERVICE_MS
 ```
 
@@ -29,8 +32,12 @@ payment. So the host writes down each step before it starts, and not after it is
 
 ## Undo
 
-The booking is good only if the rental plug-in returns the receipt that the payment gave. In each other case, the host undoes
-the steps, the last one first:
+The booking is good only if the rental plug-in returns the receipt that the payment gave. In each other case, the host goes
+back through its recorded steps — `Held`, then `Paid` — and undoes them, the last one first: `refund` for `Paid`, then
+`release` for `Held`. If an undo call fails, the host returns `Stuck` with the key and the steps that remain.
+
+![The payment plug-in kept the money and sleeps. The host reads its steps list from last to first: first it calls refund(key)
+on the payment plug-in, and then it calls release(key) on the inventory.](pictures/undo.svg)
 
 ```blood examples/market/host/book.blood#Deal.undo
 ```
