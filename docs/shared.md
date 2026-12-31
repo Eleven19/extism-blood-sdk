@@ -47,6 +47,9 @@ so this is safe. The host copies the bytes from one to the other.
 
 ## Keep them apart
 
+![Sailboats and Jet skis both send sport to the host. The host sends sailboats/sport and jetskis/sport to one shared inventory
+plug-in behind its wall. Videos has no stock and does not use the inventory.](pictures/one-inventory.svg)
+
 The rental plug-in says only `sport`. The host makes the name of the item in the inventory:
 
 ```blood examples/market/host/load.blood#item

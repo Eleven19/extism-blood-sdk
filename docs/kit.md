@@ -40,6 +40,10 @@ An exported function is then one line:
 
 ## What the kit hides
 
+![Your plug-in code sits above the kit lid and calls market.pdk.hold or charge. Under the lid sit three layers: market.pdk
+writes and reads JSON, extism_pdk stores bytes in a block, and imports.c imports from extism:host/user to cross the wall to
+the host.](pictures/layers.svg)
+
 A plug-in imports the functions of the host from the module `extism:host/user`. Blood cannot name the module of an import, so
 the kit has one small C file. An author never sees it:
 

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 356">
+<!-- Outer workspace frame -->
+<rect class="p-room-plain p-dash" x="6" y="28" width="588" height="320" rx="16"/>
+<text class="p-mid" x="300" y="18">One workspace</text>
+
+<!-- Left package: hello_host -->
+<rect class="p-shadow" x="28" y="48" width="184" height="82" rx="12"/>
+<rect class="p-room-host" x="24" y="44" width="184" height="82" rx="12"/>
+<text class="p-mid p-code" x="116" y="76">hello_host</text>
+<text class="p-mid p-quiet" x="116" y="106">needs extism</text>
+
+<!-- Right package: hello_plugin -->
+<rect class="p-shadow" x="392" y="48" width="184" height="82" rx="12"/>
+<rect class="p-room-plug" x="388" y="44" width="184" height="82" rx="12"/>
+<text class="p-mid p-code" x="480" y="76">hello_plugin</text>
+<text class="p-mid p-quiet" x="480" y="106">needs extism_pdk</text>
+
+<!-- Build arrows down -->
+<path class="p-line-answer" d="M116 130V168" marker-end="url(#cast-to-plugin)"/>
+<text class="p-answer" x="128" y="156">builds</text>
+<path class="p-line-ask" d="M480 130V168" marker-end="url(#cast-to-host)"/>
+<text class="p-ask" x="492" y="156">builds</text>
+
+<!-- Bottom left: Program (Host) -->
+<rect class="p-shadow" x="28" y="178" width="184" height="156" rx="14"/>
+<rect class="p-room-host" x="24" y="174" width="184" height="156" rx="14"/>
+<use href="#cast-host" x="76" y="186" width="80" height="102"/>
+<text class="p-mid" x="116" y="314">Program</text>
+
+<!-- Bottom right: Wasm module (Plug-in) behind wall -->
+<rect class="p-shadow" x="392" y="178" width="184" height="156" rx="14"/>
+<rect class="p-room-plug" x="388" y="174" width="184" height="156" rx="14"/>
+<use href="#cast-plugin" x="444" y="186" width="80" height="102"/>
+<text class="p-mid" x="484" y="314">Wasm module</text>
+
+<!-- Beveled wall -->
+<rect class="p-wall-fill" x="383" y="174" width="11" height="44" rx="3"/>
+<rect class="p-wall-hi" x="384" y="175" width="3" height="42" rx="1.5"/>
+<rect class="p-wall-fill" x="383" y="246" width="11" height="26" rx="2"/>
+<rect class="p-wall-hi" x="384" y="247" width="3" height="24" rx="1.5"/>
+<rect class="p-wall-fill" x="383" y="300" width="11" height="30" rx="3"/>
+<rect class="p-wall-hi" x="384" y="301" width="3" height="28" rx="1.5"/>
+
+<!-- Call arrows: hello + bytes -->
+<text class="p-mid p-code p-answer" x="296" y="220">hello("Ada")</text>
+<path class="p-line-answer" d="M214 232H430" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-code p-ask" x="296" y="274">"Hello, Ada!"</text>
+<path class="p-line-ask" d="M432 286H216" marker-end="url(#cast-to-host)"/>
+</svg>

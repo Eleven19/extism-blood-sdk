@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 416">
+<!-- Top: Author's code (visible above the kit lid) -->
+<rect class="p-shadow" x="52" y="14" width="500" height="84" rx="14"/>
+<rect class="p-room-plug" x="48" y="10" width="500" height="84" rx="14"/>
+<use href="#cast-plugin" x="64" y="16" width="58" height="74"/>
+<text x="142" y="42">Your plug-in code</text>
+<text class="p-code p-ask" x="142" y="72">market.pdk.hold / charge</text>
+
+<!-- Arrow down into the kit -->
+<path class="p-line-ask" d="M300 96V138" marker-end="url(#cast-to-host)"/>
+
+<!-- Dashed lid line -->
+<path class="p-line-quiet p-dash" d="M12 120H98M204 120H282M318 120H588"/>
+<text class="p-mid p-quiet" x="150" y="125">Kit lid</text>
+
+<!-- Hidden stack under the lid -->
+<rect class="p-room-plain" x="48" y="142" width="500" height="196" rx="14"/>
+
+<!-- Layer 1: market.pdk (JSON) -->
+<rect class="p-shadow" x="72" y="158" width="456" height="44" rx="10"/>
+<rect class="p-pill-ask" x="68" y="154" width="456" height="44" rx="10"/>
+<text class="p-code" x="88" y="182">market.pdk</text>
+<text class="p-end p-quiet" x="504" y="182">writes and reads JSON</text>
+
+<!-- Layer 2: extism_pdk (blocks) -->
+<rect class="p-shadow" x="72" y="218" width="456" height="44" rx="10"/>
+<rect class="p-pill-ask" x="68" y="214" width="456" height="44" rx="10"/>
+<text class="p-code" x="88" y="242">extism_pdk</text>
+<text class="p-end p-quiet" x="504" y="242">stores bytes in a block</text>
+
+<!-- Layer 3: imports.c -->
+<rect class="p-shadow" x="72" y="278" width="456" height="44" rx="10"/>
+<rect class="p-pill-ask" x="68" y="274" width="456" height="44" rx="10"/>
+<text class="p-code" x="88" y="302">imports.c</text>
+<text class="p-end p-code p-quiet" x="504" y="302">extism:host/user</text>
+
+<!-- Horizontal wall with hatch at bottom -->
+<rect class="p-wall-fill" x="24" y="352" width="250" height="10" rx="3"/>
+<rect class="p-wall-hi" x="26" y="353" width="246" height="3" rx="1.5"/>
+<rect class="p-wall-fill" x="326" y="352" width="250" height="10" rx="3"/>
+<rect class="p-wall-hi" x="328" y="353" width="246" height="3" rx="1.5"/>
+
+<!-- Arrow exiting through the wall to the host -->
+<path class="p-line-ask" d="M300 320V388" marker-end="url(#cast-to-host)"/>
+<text class="p-mid p-answer" x="300" y="408">Through the wall to the host</text>
+</svg>

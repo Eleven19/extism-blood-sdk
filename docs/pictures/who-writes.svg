@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 388">
+<!-- Left: The host -->
+<use href="#cast-host" x="14" y="114" width="88" height="112"/>
+<text class="p-mid" x="58" y="252">The host</text>
+<text class="p-mid p-answer" x="58" y="278">writes</text>
+
+<!-- Right: Rental plug-in -->
+<use href="#cast-plugin" x="498" y="176" width="88" height="112"/>
+<text class="p-mid" x="542" y="314">Rental</text>
+<text class="p-mid p-ask" x="542" y="340">asks</text>
+
+<!-- Center: Payment form card -->
+<rect class="p-shadow" x="180" y="14" width="244" height="362" rx="14"/>
+<rect class="p-room-plain" x="176" y="10" width="244" height="362" rx="14"/>
+<rect class="p-answer-mid" x="176" y="10" width="244" height="44" rx="14"/>
+<rect class="p-answer-mid" x="176" y="34" width="244" height="20"/>
+<text class="p-mid p-code p-on-answer" x="298" y="38">Payment</text>
+
+<!-- 5 host-written fields -->
+<rect class="p-pill-answer" x="192" y="68" width="212" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="298" y="93">key</text>
+
+<rect class="p-pill-answer" x="192" y="116" width="212" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="298" y="141">seller</text>
+
+<rect class="p-pill-answer" x="192" y="164" width="212" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="298" y="189">customer</text>
+
+<rect class="p-pill-answer" x="192" y="212" width="212" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="298" y="237">fields</text>
+
+<rect class="p-pill-answer" x="192" y="260" width="212" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="298" y="285">cents</text>
+
+<!-- 1 rental-written field -->
+<rect class="p-pill-ask" x="192" y="316" width="212" height="38" rx="8"/>
+<text class="p-mid p-code p-ask" x="298" y="341">what</text>
+
+<!-- Host bracket & arrows to top 5 fields -->
+<path class="p-line-answer" d="M110 172H134M134 87V279M134 87H184M134 135H184M134 183H184M134 231H184M134 279H184" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M134 87H184" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M134 135H184" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M134 183H184" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M134 231H184" marker-end="url(#cast-to-plugin)"/>
+
+<!-- Rental arrow to what, and dashed compare arrow to cents -->
+<path class="p-line-ask p-dash" d="M492 279H414" marker-end="url(#cast-to-host)"/>
+<text class="p-mid p-quiet" x="456" y="268">checks</text>
+<path class="p-line-ask" d="M492 335H414" marker-end="url(#cast-to-host)"/>
+</svg>

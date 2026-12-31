@@ -53,9 +53,13 @@ Compare what a rental plug-in says, and what the payment plug-in gets:
 ```blood examples/market/api/api.blood#Charge,Payment
 ```
 
-The rental plug-in gives `cents` and `what`. The host checks `cents`, and adds the rest. If the plug-in gave `seller`, it
-could take money with the name of a different plug-in. For each field, ask who must decide it, and let only that side write
-it.
+The rental plug-in gives `cents` and `what`. The host calculates `cents` itself, compares both, and writes the rest. If the
+plug-in gave `seller`, it could take money with the name of a different plug-in. For each field, ask who must decide it, and
+let only that side write it.
+
+![The fields of Payment as a form between the host and a rental plug-in. The host writes key, seller, customer, fields and
+cents. The rental plug-in writes only what, and the host checks the price that the rental plug-in asks against its own
+cents.](pictures/who-writes.svg)
 
 ## A refusal is not an error
 

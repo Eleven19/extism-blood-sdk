@@ -15,6 +15,10 @@ are two packages, and one workspace has them both:
 
 No package needs both. The two programs agree only on the name of a function, and on the bytes that go in and out.
 
+![One workspace contains two packages: hello_host, which needs extism and builds a program, and hello_plugin, which needs
+extism_pdk and builds a Wasm module. At run time, the host sends hello("Ada") through a gap in the wall, and the plug-in
+returns "Hello, Ada!".](pictures/pair.svg)
+
 ## The plug-in
 
 ```blood examples/hello/plugin/hello_plugin.blood

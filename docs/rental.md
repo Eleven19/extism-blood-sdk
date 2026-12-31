@@ -26,6 +26,9 @@ An offer without `stock` has no limit, as the videos.
 
 The order of these steps is important: find the offer, hold a unit, and take the money last.
 
+![Three steps lead from left to right into Booked: find_offer, hold and charge. Each step has a red exit down to
+Booked.Refused if the offer is unknown, there is no stock, or the payment is declined.](pictures/rental-steps.svg)
+
 ```blood docs/kayaks/kayaks.blood#book
 ```
 

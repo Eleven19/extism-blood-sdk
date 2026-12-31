@@ -31,6 +31,9 @@ host is the same file.
 
 ## One module, four cards
 
+![One module card.wasm combines with four configs — visa, mastercard, amex and discover — to open four separate plug-ins: Visa,
+Mastercard, Amex and Discover, each in its own room behind the wall.](pictures/one-module.svg)
+
 A Visa card and a Discover card are different only in their numbers. Thus the plug-in `card` reads those from its config:
 
 ```blood examples/market/card/card.blood#Brand,brand,check
