@@ -106,6 +106,7 @@ jobs:
         env:
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/tsan.supp
       - run: scripts/acceptance.sh
+      - run: scripts/readme_test.sh
 
       # The documentation site is a project of its own, because it needs network and file access.
       - name: Check the site program

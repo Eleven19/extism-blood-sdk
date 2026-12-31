@@ -7,7 +7,7 @@ A plug-in can write to the log of its host. In Blood, that is the service `std.L
 The first examples provide `std.Log.Null`, which ignores all messages. Blood's `log` package has layers that write them. Add it:
 
 ```sh
-blood pkg add blood:log
+blood pkg add log --caps Clock,Env,Fs,Stdio
 ```
 
 This program writes messages from the level Debug to the standard error output:

@@ -2,5 +2,5 @@
 Package {
     name: "greet"
     entry: "greet.main"
-    deps: [Dep { name: "extism", caps: [], allow_ffi: true }]
+    deps: [Dep { name: "extism", caps: [.Fs], allow_ffi: true }]
 }

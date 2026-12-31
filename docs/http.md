@@ -10,11 +10,11 @@ A plug-in cannot open a connection. It asks its host, and the host decides. In t
 Add the second package of this project:
 
 ```sh
-blood pkg add github:Eleven19/extism-blood-sdk@v{version} --path http --name extism.http --allow-ffi
+blood pkg add github:Eleven19/extism-blood-sdk@v{version} --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
 ```
 
-The command prints the `Grant` lines that your `package.blood` must have. With them you agree that the HTTP client of Blood
-can use the network, the clock and the certificates of the computer:
+The command stops, and prints the `Grant` lines that your `package.blood` must have. With them you agree that the HTTP client of
+Blood can use the network, the clock and the certificates of the computer. Add them, and run the command again:
 
 ```blood
 grants: [

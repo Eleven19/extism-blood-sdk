@@ -26,7 +26,7 @@ To write plug-ins in Blood you also need `wasm-ld`. See the
 ## Add the package
 
 ```sh
-blood pkg add github:Eleven19/extism-blood-sdk@v{version} --path core --name extism --allow-ffi
+blood pkg add github:Eleven19/extism-blood-sdk@v{version} --path core --name extism --caps Fs --allow-ffi
 ```
 
 The repository has two packages, so `--path` selects the folder:

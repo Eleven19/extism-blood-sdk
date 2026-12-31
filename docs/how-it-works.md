@@ -53,4 +53,5 @@ The tests run this file with Clang's address and thread sanitizers, and with plu
 ## Two packages
 
 Blood's HTTP client needs six capabilities, such as the network and the clock. A program without HTTP does not have to
-download the client or permit those capabilities, so the client is in the package `extism.http`.
+download the client or permit those capabilities, so the client is in the package `extism.http`. The package `extism` needs only
+`Fs`, to read the files of plug-ins.

@@ -1,17 +1,118 @@
 # extism-blood-sdk
 
-Run [Extism](https://extism.org) plug-ins from [Blood](https://github.com/anomalyco/blood).
+Run [Extism](https://extism.org) plug-ins in [Blood](https://github.com/anomalyco/blood) programs.
 
 > [!WARNING]
-> This project has only started. It contains no code that you can use.
+> This package is experimental, and Blood is pre-alpha. The package is pinned to Blood 0.0.28. A later Blood release can
+> break it.
 
-This will be an Extism host SDK. A Blood program will use it to load a plug-in, call its functions, and
-give it config, variables, HTTP and host functions.
-
-To write a plug-in in Blood, use [extism-blood-pdk](https://github.com/Eleven19/extism-blood-pdk).
+An Extism plug-in is a WebAssembly module, written in one of many languages. This SDK loads it, calls its functions, and
+gives it config, variables, a log, HTTP and functions of your own. [Wasmtime](https://wasmtime.dev) runs the code. To write a
+plug-in in Blood, use [extism-blood-pdk](https://github.com/Eleven19/extism-blood-pdk).
 
 This is a community project. It is not an official Extism or Blood package.
 
+## Start
+
+You need Blood 0.0.28, and `clang` from LLVM 22. The SDK works on Linux x86-64 and on macOS with an Apple chip.
+[Install](docs/install.md) tells you more.
+
+```sh
+blood new hello
+cd hello
+blood pkg add github:Eleven19/extism-blood-sdk@v0.1.0 --path core --name extism --caps Fs --allow-ffi
+curl -LO https://github.com/extism/plugins/releases/latest/download/count_vowels.wasm
+```
+
+Replace the text of `main.blood`:
+
+```blood
+namespace hello
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let plugin = extism.Plugin.open(extism.Manifest.file("count_vowels.wasm")?, [])?
+        defer extism.Plugin.close(move plugin)
+        let answer = plugin.call_text("count_vowels", "Hello, World!")?
+        std.sys.Stdio.write_out("$answer\n")?
+    }
+}
+```
+
+Then run it with `blood run`. It prints `{"count":3,"total":3,"vowels":"aeiouAEIOU"}`.
+
+## Host functions
+
+A plug-in can call functions of your program. You answer with a closure:
+
+```blood
+let plugin = extism.Plugin.open(manifest, [extism.HostFn.block("shout")])?
+defer extism.Plugin.close(move plugin)
+let output = plugin.call_with("loud", input, { call => std.text.upper(call.text()?) })?
+```
+
+The closure can use the services and the variables of your program, and fail with an error type of its own.
+[Host functions](docs/host-functions.md) has a complete example.
+
+## HTTP
+
+A plug-in cannot send requests until you do three things:
+
+1. Add the second package. The command stops, and prints `Grant` lines. Copy them into `package.blood`, and run the command again:
+
+   ```sh
+   blood pkg add github:Eleven19/extism-blood-sdk@v0.1.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
+   ```
+
+2. Write `extism.http.Live` in place of `extism.Live`.
+3. Allow the server: `manifest.with_allowed_host("example.com")`.
+
+This uses Blood's own HTTP client and TLS. Nobody has audited them, and with `extism.http.Live` you accept that.
+[HTTP](docs/http.md) shows how to use AWS-LC or a client of your own.
+
+## Documentation
+
+The guides are in [`docs`](docs), from [Start a host](docs/start.md) to [Troubleshooting](docs/troubleshooting.md). To read them as
+a site with an API reference, clone this repository, run `scripts/site.sh`, and open <http://localhost:8080>. The site is a
+Blood program.
+
+## What it supports
+
+| Extism feature | Version 0.1 |
+| --- | --- |
+| Calls with bytes, text and JSON | Yes |
+| Manifest in Extism's JSON form | Yes, with one module from a file or from base64 |
+| Config, variables, log | Yes |
+| Host functions | Yes |
+| HTTP | Yes, with TLS 1.3 and without redirects |
+| Limits for time, memory, variables and HTTP answers | Yes |
+| WASI and `allowed_paths` | No |
+| More than one module, or a module from a URL | No |
+| Fuel, and to stop a call from a different task | No |
+
+[Differences from the Rust SDK](docs/differences.md) has the complete list.
+
+## Develop
+
+```sh
+scripts/vendor_wasmtime.sh                   # gets Wasmtime, one time
+blood check && blood lint && blood test
+blood test --asan
+blood test --tsan
+scripts/acceptance.sh                        # compares with other Extism hosts
+scripts/readme_test.sh                       # follows this README in an empty folder
+cd site && blood check && blood lint && blood test
+```
+
+`acceptance.sh` runs the examples of the PDK in this SDK, in the Extism CLI and in
+[libextism](https://github.com/extism/extism/releases). Set `LIBEXTISM` to the folder that has `extism.h` and the library. The
+script skips what is not installed.
+
+To add a page to the site, write `docs/NAME.md`, and add it to `sections` in [`site/pages.blood`](site/pages.blood). A code block
+that starts with ```` ```blood docs/snippets/calls.blood#best ```` takes its code from that file, so the tests compile it. The build
+stops if a link goes nowhere.
+
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE). The programs that you build contain Wasmtime and Extism's kernel. Their licenses are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

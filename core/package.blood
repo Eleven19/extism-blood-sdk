@@ -3,7 +3,7 @@ Package {
     name: "extism"
     version: "0.1.0"
     src: "."
-    caps: []
+    caps: [.Fs]
     test_caps: [.Clock, .Scheduler]
     ffi: Ffi {
         symbols: ["extism_blood_*"]

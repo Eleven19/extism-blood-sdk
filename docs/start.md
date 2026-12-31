@@ -12,10 +12,11 @@ effect on the host.
 ```sh
 blood new hello
 cd hello
-blood pkg add github:Eleven19/extism-blood-sdk@v{version} --path core --name extism --allow-ffi
+blood pkg add github:Eleven19/extism-blood-sdk@v{version} --path core --name extism --caps Fs --allow-ffi
 ```
 
-`--allow-ffi` is necessary because the package contains a C file and Wasmtime. The first build downloads Wasmtime.
+`--caps Fs` lets the SDK read the files of plug-ins. `--allow-ffi` is necessary because the package contains a C file and
+Wasmtime. The first build downloads Wasmtime.
 [How it works](how-it-works.md) tells you what each part does.
 
 ## Load the plug-in and call it
