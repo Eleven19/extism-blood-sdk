@@ -1,4 +1,4 @@
-"""Build both programs and check what each directory grant permits."""
+"""Check the WASI command's folder permissions and the reactor's streams."""
 from pathlib import Path
 import os
 import subprocess
@@ -14,6 +14,7 @@ def check():
         work = Path(tmp)
         guest = ROOT / "dist" / "wasi_guest.wasm"
         host = ROOT / "dist" / ("wasi_host.exe" if os.name == "nt" else "wasi_host")
+        capture = ROOT / "dist" / ("wasi_capture.exe" if os.name == "nt" else "wasi_capture")
         dock = work / "boarding passes"
         dock.mkdir()
         name = dock / "name.txt"
@@ -23,6 +24,7 @@ def check():
         for target, path, options in [
             ("wasi_guest.main", guest, ["--target", "wasm32-wasip1"]),
             ("wasi_host.main", host, []),
+            ("wasi_capture.main", capture, []),
         ]:
             subprocess.run(["blood", "build", target, *options, "-o", path],
                            cwd=ROOT, check=True, creationflags=FLAGS)
@@ -49,6 +51,12 @@ def check():
         name.write_bytes(b"Ben\n")
         run(dock, "Boarding pass for Ben\n", denied, line.encode())
         print("WASI passed with no folder, read-only access, write access and an existing pass.")
+        result = subprocess.run([capture], cwd=ROOT, capture_output=True, check=True,
+                                encoding="utf-8", creationflags=FLAGS)
+        expected = "[GATE=7] Board Ada\n[GATE=7] Board Ben\n[GATE=7] Board Ada\n"
+        if result.stdout != expected or result.stderr:
+            raise AssertionError(f"Unexpected streams: {result.stdout!r}, {result.stderr!r}")
+        print("WASI passed with an argument, environment, stdin, separate output streams and reset.")
 
 
 if __name__ == "__main__":

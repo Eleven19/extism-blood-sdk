@@ -24,6 +24,14 @@ pub struct Manifest {
     pub wasi: bool = false
     /// Whether WASI can write to the host's standard output and standard error.
     pub wasi_output: bool = false
+    /// The complete WASI argument list, including the program name if needed.
+    pub wasi_args: Vec<str> = []
+    /// Only these environment variables are visible to the guest.
+    pub wasi_env: Map<str, str> = Map.new<str, str>()
+    /// Standard input for each fresh instance. The guest reads these bytes once.
+    pub wasi_stdin: Vec<u8> = []
+    /// Maximum bytes to keep per stream and call. Capture and terminal output are exclusive.
+    pub wasi_capture: Option<u32> = .None
     /// Host folders and their names in WASI. A host path with `ro:` gives read access only.
     pub allowed_paths: Map<str, str> = Map.new<str, str>()
     /// Fuel for each call. With no separate limit, initialization gets the same amount.
@@ -140,6 +148,41 @@ pub fn Manifest.with_wasi(move m: Manifest) -> Manifest {
 pub fn Manifest.with_wasi_output(move m: Manifest) -> Manifest {
     m.wasi = true
     m.wasi_output = true
+    m.wasi_capture = .None
+    m
+}
+
+/// Enables WASI and replaces the argument list. No program name is added.
+pub fn Manifest.with_wasi_args(move m: Manifest, args: [str]) -> Manifest {
+    m.wasi = true
+    m.wasi_args = args.to_vec()
+    m
+}
+
+/// Enables WASI and sets one environment variable. A later value replaces an earlier one.
+pub fn Manifest.with_wasi_env(move m: Manifest, name: str, value: str) -> Manifest {
+    m.wasi = true
+    m.wasi_env.insert(name.clone(), value.clone())
+    m
+}
+
+/// Enables WASI and supplies bytes for standard input, independent of the Extism input.
+pub fn Manifest.with_wasi_stdin(move m: Manifest, data: [u8]) -> Manifest {
+    m.wasi = true
+    m.wasi_stdin = data.to_vec()
+    m
+}
+
+/// Enables WASI and keeps up to 1 MiB each of standard output and standard error per call.
+pub fn Manifest.with_wasi_capture(move m: Manifest) -> Manifest {
+    m.with_wasi_capture_limit(1_048_576)
+}
+
+/// As [[Manifest.with_wasi_capture]], with a limit in bytes per stream. See [[Plugin.wasi_output]].
+pub fn Manifest.with_wasi_capture_limit(move m: Manifest, max_bytes: u32) -> Manifest {
+    m.wasi = true
+    m.wasi_output = false
+    m.wasi_capture = .Some(max_bytes)
     m
 }
 

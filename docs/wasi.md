@@ -186,3 +186,7 @@ The names in `open_at` are relative to that folder. For a guest with several fol
 
 ```c examples/wasi/guest/files.c
 ```
+
+## Next step
+
+At the gate, [run a WASI reactor](wasi-streams.md) to board two passengers with one instance.

@@ -65,6 +65,22 @@ priv fn compile(manifest: Manifest) -> Raw needs { Wasmtime } fails { LoadError 
         ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
     errdefer Wasmtime.close(raw)
     if manifest.wasi {
+        if manifest.wasi_output && manifest.wasi_capture.is_some() {
+            fail LoadError.BadManifest { message: "choose either WASI capture or terminal output" }
+        }
+        for arg in manifest.wasi_args {
+            if !Wasmtime.wasi_arg(raw, std.bytes.of_str(arg)) {
+                fail LoadError.BadManifest { message: "invalid WASI argument" }
+            }
+        }
+        for (name, value) in manifest.wasi_env.entries() {
+            if !Wasmtime.wasi_env(raw, std.bytes.of_str(name), std.bytes.of_str(value)) {
+                fail LoadError.BadManifest { message: "invalid WASI environment variable" }
+            }
+        }
+        if !Wasmtime.wasi_io(raw, manifest.wasi_stdin, manifest.wasi_capture.is_some(), manifest.wasi_capture ?? 0) {
+            fail LoadError.Invalid { message: "cannot copy WASI input" }
+        }
         for (host, guest) in manifest.allowed_paths.entries() {
             if !Wasmtime.preopen(raw, std.bytes.of_str(host), std.bytes.of_str(guest)) {
                 fail LoadError.BadManifest { message: "invalid or duplicate WASI directory: $guest" }
@@ -88,6 +104,39 @@ priv fn check_hash(wasm: Vec<u8>, hash: Option<str>) fails { LoadError } {
     let expected = hash ?? return
     let actual = std.enc.hex_str(std.crypto.sha256(wasm))
     if std.text.ascii_lower_str(expected) != actual { fail LoadError.BadHash { expected: expected.clone(), actual } }
+}
+
+/// A process-local identifier for this open plug-in. It stays the same after a reset.
+pub fn Plugin.id(p: Plugin) -> u64 needs { Wasmtime } { Wasmtime.id(p.raw) }
+
+/// Whether the host enabled WASI for this plug-in.
+pub fn Plugin.has_wasi(p: Plugin) -> bool needs { Wasmtime } { Wasmtime.has_wasi(p.raw) }
+
+/// Discards guest memory, variables, captured output and HTTP response data.
+/// The next call starts a fresh instance with the same settings, host functions and cancellation handle.
+pub fn Plugin.reset(mut p: Plugin) needs { Wasmtime } {
+    Wasmtime.reset(p.raw)
+    p.state.vars = Map.new<str, Vec<u8>>()
+    p.state.var_bytes = 0
+    p.state.http_status = 0
+    p.state.http_headers = Map.new<str, str>()
+}
+
+/// Bytes captured during one call. A flag is true if the stream exceeded its limit.
+@derive(Eq, Show)
+pub struct WasiOutput {
+    pub stdout: Vec<u8>
+    pub stderr: Vec<u8>
+    pub stdout_truncated: bool
+    pub stderr_truncated: bool
+}
+
+/// Copies the last call's captured streams, even after failure. Both are empty when capture is off.
+pub fn Plugin.wasi_output(p: Plugin) -> WasiOutput needs { Wasmtime } {
+    WasiOutput {
+        stdout: read_bytes(p.raw, WASI_STDOUT), stderr: read_bytes(p.raw, WASI_STDERR)
+        stdout_truncated: Wasmtime.truncated(p.raw, false), stderr_truncated: Wasmtime.truncated(p.raw, true)
+    }
 }
 
 /// Fuel used by the last call, excluding initialization. Gives no value when fuel is off.

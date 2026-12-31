@@ -25,7 +25,7 @@ pub fn reference(root: str) -> str needs { std.sys.Fs } fails { Broken } {
         for item in items { names.push("$prefix${item.name}") }
         files.push((title.clone(), file_docs(source), prefix.clone(), items))
     }
-    let out = "# API reference\n\nThis page comes from the source of the two packages. Write `extism.` before each name that does not have it.\n"
+    let out = "# API reference\n\nThis page comes from the source of the two packages. Check the [changelog](changelog.md#unreleased) for features that need the development version. Write `extism.` before each name that does not have it.\n"
     for (title, docs, prefix, items) in files {
         out.push("\n## $title\n\n${link_names(docs, prefix, names)}\n")
         for item in items {

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 310">
+<rect class="p-shadow" x="13" y="15" width="578" height="100" rx="13"/>
+<rect class="p-room-host" x="8" y="9" width="578" height="100" rx="13"/>
+<use href="#cast-host" x="20" y="12" width="67" height="85"/>
+<text class="p-answer p-code" x="105" y="48">stdin</text>
+<text class="p-code" x="105" y="79">Ada, Ben</text>
+<path class="p-line-answer" d="M245 61H344" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code" x="366" y="48">GATE=7</text>
+<text class="p-ask p-code" x="366" y="79">board()</text>
+<use href="#cast-plugin" x="495" y="11" width="69" height="88"/>
+<ellipse class="p-shadow" cx="92" cy="249" rx="64" ry="7"/>
+<ellipse class="p-shadow" cx="290" cy="249" rx="64" ry="7"/>
+<ellipse class="p-shadow" cx="507" cy="249" rx="64" ry="7"/>
+<use href="#cast-ada" x="40" y="122" width="104" height="132"/>
+<use href="#cast-ben" x="241" y="133" width="96" height="122"/>
+<use href="#cast-ada" x="455" y="122" width="104" height="132"/>
+<path class="p-line" d="M153 207H222" marker-end="url(#cast-plain)"/>
+<path class="p-line-answer" d="M352 207H435" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-answer p-code" x="394" y="184">reset</text>
+<text class="p-mid" x="92" y="289">1. Ada</text>
+<text class="p-mid" x="290" y="289">2. Ben</text>
+<text class="p-mid" x="507" y="289">3. Ada</text>
+</svg>

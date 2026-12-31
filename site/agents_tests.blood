@@ -37,7 +37,8 @@ test "makes a page for agents" {
 test "lists each page for agents" {
     let text = llms("1.2.3", "0.0.9")
     assert text.starts_with("# extism-blood-sdk\n\n> ")
-    assert text.contains("version 1.2.3, for Blood 0.0.9")
+    assert text.contains("install commands use version 1.2.3 for Blood 0.0.9")
+    assert text.contains("Unreleased")
     let from: u64 = 0
     for section in sections() {
         from = text.find_from("\n## ${section.title}\n\n", from) ?? { fail Broken { page: section.title.clone(), problem: "is not in llms.txt" } }

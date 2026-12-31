@@ -125,12 +125,27 @@ alike() {
 }
 kinds() { grep -E '^(ok|error)' "$1" | sed 's/^error.*/error/'; }
 
-# Give WASI only to the fixture that checks the empty environment and a clean command exit.
+# Only the WASI fixture has access to these temporary folders.
 tr -d '\r' <core/wasi_tests.blood | awk '/^priv const WASI:/ { on = 1; sub(/.*r#"/, "") } on { end = sub(/"#$/, ""); print; if (end) exit }' \
   >"$work/wasi.wasm"
 manifest wasi wasi
-same "WASI Preview 1" wasi '' --wasi empty _start
-expect "WASI Preview 1" $'ok \nok '
+same "WASI Preview 1" wasi '' --wasi empty _start _start
+expect "WASI Preview 1" $'ok \nok \nok '
+alike "WASI nonzero exit and next call" wasi '' --wasi fail empty
+[ "$(kinds "$work/sdk")" = $'error\nok ' ] || fail "WASI exit"
+mkdir "$work/readonly" "$work/writable"
+printf A >"$work/readonly/a.txt"
+manifest wasi-read wasi "\"allowed_paths\":{\"ro:$work/readonly\":\"/d\"}"
+alike "WASI read-only folder" wasi-read '' --wasi read mkdir read
+[ "$(kinds "$work/sdk")" = $'ok \nerror\nok ' ] && [ ! -d "$work/readonly/new" ] || fail "WASI read-only folder"
+manifest wasi-write wasi "\"allowed_paths\":{\"$work/writable\":\"/d\"}"
+sdk wasi-write '' --wasi mkdir
+expect "WASI writable folder" 'ok '
+rmdir "$work/writable/new" || fail "WASI did not create the folder"
+if [ -n "$libextism" ]; then
+  reference wasi-write '' --wasi mkdir
+  diff "$work/other" "$work/sdk" && [ -d "$work/writable/new" ] || fail "WASI writable folder in libextism"
+fi
 
 manifest greet greet
 same "greet" greet '{"name":"Ada"}' greet greet

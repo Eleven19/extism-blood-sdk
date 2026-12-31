@@ -40,7 +40,8 @@ A test compares these with Extism's own library, which uses the Rust SDK:
 - The config and the variables from call to call, and what occurs without variables.
 - HTTP requests to an allowed server, an answer 404, a body that is too large, and a server that is not allowed.
 - A trap, a time limit, and a function that is not there.
-- A WASI guest with no arguments, environment or folders, and a command that exits with code 0.
+- A WASI guest with no arguments, environment or folders, repeated commands, a nonzero exit and the next call.
+- Reading from a read-only WASI folder and creating a directory with and without permission.
 
 These also follow Extism:
 
