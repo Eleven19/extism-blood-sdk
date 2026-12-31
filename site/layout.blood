@@ -162,7 +162,7 @@ pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails {
         <section class="routes"><h2>Documentation</h2><div>$routes</div></section>
         <section class="status"><h2>Before you use it</h2>
         <p>This package is experimental, and Blood is pre-alpha. Each version of the package is for one version of
-        Blood, now 0.0.28. It works on Linux x86-64 and on macOS with an Apple chip. To write a plug-in in Blood, use
+        Blood, now 0.0.28. It works on Linux x86-64, macOS with an Apple chip, and Windows x86-64. To write a plug-in in Blood, use
         <a href="https://eleven19.github.io/extism-blood-pdk/">extism-blood-pdk</a>.</p></section>
         </main>
         """

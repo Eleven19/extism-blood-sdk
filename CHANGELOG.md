@@ -12,6 +12,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Eleven guides in the new section "Build an application", from a plug-in and its host to a comparison with the Component Model.
 - 23 shaded SVG pictures across 20 guides, built from a shared cast in `docs/pictures/cast.svg` and checked by the site build.
 - `llms.txt` and a Markdown version of each page (`SLUG/index.html.md`) with included code and picture descriptions for AI agents.
+- Support for Windows x86-64, using Win32 threads in `core/shim.c` and the official Wasmtime 48.0.12 archive.
+- Light, dark, and system theme toggles in the top bar of the documentation site.
 
 ## [0.1.0] - 2026-12-31
 

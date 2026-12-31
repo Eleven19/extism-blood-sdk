@@ -14,7 +14,7 @@ This is a community project. It is not an official Extism or Blood package.
 
 ## Start
 
-You need Blood 0.0.28, and `clang` from LLVM 22. The SDK works on Linux x86-64 and on macOS with an Apple chip.
+You need Blood 0.0.28, and `clang` from LLVM 22. The SDK works on Linux x86-64, macOS with an Apple chip, and Windows x86-64.
 [Install](docs/install.md) tells you more.
 
 ```sh
@@ -101,8 +101,8 @@ open <http://localhost:8080>.
 
 ```sh
 blood check && blood lint && blood test
-blood test --asan
-blood test --tsan
+blood test --asan                            # Linux and macOS
+blood test --tsan                            # Linux and macOS
 scripts/acceptance.sh                        # compares with other Extism hosts
 scripts/readme_test.sh                       # follows this README in an empty folder
 cd site && blood check && blood lint && blood test
