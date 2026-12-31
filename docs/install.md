@@ -27,6 +27,9 @@ On Windows, install LLVM and the Windows SDK, and put `clang` on `PATH`:
 winget install LLVM.LLVM
 ```
 
+Run `blood` from PowerShell or Command Prompt on Windows. Blood uses Windows `tar.exe` (`bsdtar`) to unpack archives, and
+Git Bash puts GNU `tar` ahead of it on `PATH`.
+
 To write plug-ins in Blood you also need `wasm-ld`. See the
 [guide of the PDK](https://eleven19.github.io/extism-blood-pdk/build/).
 

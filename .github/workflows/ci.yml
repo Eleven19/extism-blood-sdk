@@ -82,6 +82,12 @@ jobs:
           fi
           clang --version
           wasm-ld --version
+          # Blood expects Windows bsdtar (which reads .zip and drive paths), not Git Bash's GNU tar.
+          mkdir -p "$RUNNER_TEMP/winbin"
+          cp /c/Windows/System32/tar.exe "$RUNNER_TEMP/winbin/tar.exe"
+          winbin=$(cd "$RUNNER_TEMP/winbin" && pwd)
+          echo "export PATH=\"$winbin:\$PATH\"" > "$RUNNER_TEMP/winbin-env.sh"
+          echo "BASH_ENV=$(cd "$RUNNER_TEMP" && pwd)/winbin-env.sh" >> "$GITHUB_ENV"
 
       - name: Install Blood
         if: runner.os != 'Windows'
