@@ -1,0 +1,21 @@
+/// Simulates payments with PayPal. No money moves, and it has no connection to PayPal.
+namespace paypal
+
+fn check(payment: market.api.Payment) -> Result<(), str> {
+    let parts = (payment.fields.lookup("email") ?? "").split("@")
+    if parts.len() == 2 && !parts[0].is_empty() && !parts[1].is_empty() { .Ok(()) } else { .Err("an email address is necessary") }
+}
+
+@export("register")
+pub fn export_register() -> i32 { provide { market.pdk.Live } { market.pdk.run_register("paypal", "PayPal") } }
+
+@export("method")
+pub fn export_method() -> i32 {
+    provide { market.pdk.Live } { market.pdk.run_method([market.api.Need { name: "email", example: "ada@example.com" }]) }
+}
+
+@export("pay")
+pub fn export_pay() -> i32 { provide { market.pdk.Live } { market.pdk.run_pay("paypal", { payment => check(payment) }) } }
+
+@export("refund")
+pub fn export_refund() -> i32 { provide { market.pdk.Live } { market.pdk.run_refund() } }

@@ -1,0 +1,97 @@
+/// Simulates payments by credit card. No money moves, and it has no connection to a card company.
+///
+/// The config says which card it is, so one module is Visa, Mastercard, American Express or Discover.
+namespace card
+
+struct Brand {
+    id: str
+    title: str
+    /// The first digits of the cards, such as `51-55,2221-2720`.
+    prefixes: str
+    /// How many digits a card number has.
+    digits: u64
+    /// A test number.
+    example: str
+}
+
+/// The config has no correct value with this name.
+struct NoSetting { name: str }
+impl Show for NoSetting { fn show(e: Self, mut out: str) { out.push("the config needs `${e.name}`") } }
+
+fn setting(name: str) -> str needs { market.pdk.Settings } fails { NoSetting } {
+    market.pdk.Settings.get(name) ?? fail NoSetting { name: name.clone() }
+}
+
+fn brand() -> Brand needs { market.pdk.Settings } fails { NoSetting } {
+    Brand {
+        id: setting("id")?, title: setting("title")?, prefixes: setting("prefixes")?
+        digits: std.num.parse_u64(setting("digits")?) ?? fail NoSetting { name: "digits" }
+        example: setting("example")?
+    }
+}
+
+/// Whether `number` starts with one of `prefixes`: single ones, such as `4`, or ranges, such as `51-55`.
+fn has_prefix(number: str, prefixes: str) -> bool {
+    for prefix in prefixes.split(",") {
+        let (first, last) = match try std.text.split_once(prefix, "-") {
+            .Ok(ends) => (ends.before.clone(), ends.after.clone())
+            .Err(_) => (prefix.clone(), prefix.clone())
+        }
+        if number.len() < first.len() { continue }
+        let start = number[..first.len()]
+        if start >= first && start <= last { return true }
+    }
+    false
+}
+
+/// Whether the last digit is correct. A wrong digit in a card number usually changes it.
+fn luhn(number: str) -> bool {
+    let sum: u64 = 0
+    for i in 0..number.len() {
+        let digit = (number.byte(number.len() - 1 - i) - '0').to_u64()
+        let part = if i % 2 == 1 { digit * 2 } else { digit }
+        sum += if part > 9 { part - 9 } else { part }
+    }
+    sum % 10 == 0
+}
+
+fn all_digits(number: str) -> bool { std.bytes.of_str(number).all({ b => std.text.is_ascii_digit(b) }) }
+
+/// The reason does not contain the number, because other plug-ins and the screen get it.
+fn check(brand: Brand, number: str) -> Result<(), str> {
+    if number.is_empty() { return .Err("a card number is necessary") }
+    if !all_digits(number) { return .Err("the card number is not correct") }
+    if !has_prefix(number, brand.prefixes) {
+        let article = if brand.title.starts_with("A") { "an" } else { "a" }
+        return .Err("this is not $article ${brand.title} card")
+    }
+    if number.len() != brand.digits || !luhn(number) { return .Err("the card number is not correct") }
+    .Ok(())
+}
+
+@export("register")
+pub fn export_register() -> i32 {
+    provide { market.pdk.Live } {
+        let brand = brand() catch { e => return market.pdk.stop("$e") }
+        market.pdk.run_register(brand.id, brand.title)
+    }
+}
+
+@export("method")
+pub fn export_method() -> i32 {
+    provide { market.pdk.Live } {
+        let brand = brand() catch { e => return market.pdk.stop("$e") }
+        market.pdk.run_method([market.api.Need { name: "number", example: brand.example }])
+    }
+}
+
+@export("pay")
+pub fn export_pay() -> i32 {
+    provide { market.pdk.Live } {
+        let brand = brand() catch { e => return market.pdk.stop("$e") }
+        market.pdk.run_pay(brand.id, { payment => check(brand, payment.fields.lookup("number") ?? "") })
+    }
+}
+
+@export("refund")
+pub fn export_refund() -> i32 { provide { market.pdk.Live } { market.pdk.run_refund() } }

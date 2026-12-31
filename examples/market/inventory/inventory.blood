@@ -1,0 +1,70 @@
+/// Knows how many units of each item are free. All rental plug-ins share it, through the host.
+///
+/// An item is a text that the host makes, such as `sailboats/cruiser`. A key is the key of a booking.
+namespace inventory
+
+@derive(std.Json)
+struct Units {
+    /// How many units there are of each item.
+    total: Map<str, u64> = Map.new<str, u64>()
+    /// The item that each key holds.
+    held: Map<str, str> = Map.new<str, str>()
+}
+
+fn Units.load() -> Units needs { market.pdk.Store } {
+    std.json.decode<Units>(market.pdk.Store.get("units") ?? "{}") ?? Units {}
+}
+
+fn Units.save(units: Units) needs { market.pdk.Store } { market.pdk.Store.set("units", std.json.encode(units)) }
+
+fn Units.left(units: Units, item: str) -> u64 {
+    let total = units.total.lookup(item) ?? 0
+    let held: u64 = 0
+    units.held.for_each { _key, held_item => if held_item == item { held += 1 } }
+    // The total can be smaller than before.
+    if held < total { total - held } else { 0 }
+}
+
+fn stock(input: market.api.Stock) needs { market.pdk.Store } {
+    let units = Units.load()
+    units.total.insert(input.item.clone(), input.units)
+    units.save()
+}
+
+fn take(input: market.api.Take) -> market.api.Held needs { market.pdk.Store } {
+    let units = Units.load()
+    // The host can ask two times for one booking.
+    if units.held.lookup(input.key) is .Some(item) { return if item == input.item { .Ok } else { .None } }
+    if units.left(input.item) == 0 { return .None }
+    units.held.insert(input.key.clone(), input.item.clone())
+    units.save()
+    .Ok
+}
+
+fn release(input: market.api.Release) -> market.api.Released needs { market.pdk.Store } {
+    let units = Units.load()
+    if units.held.remove(input.key).is_none() { return market.api.Released { units: 0 } }
+    units.save()
+    market.api.Released { units: 1 }
+}
+
+/// The free units of each item, in the same order.
+fn left(items: Vec<str>) -> Vec<u64> needs { market.pdk.Store } {
+    let units = Units.load()
+    [units.left(item) for item in items]
+}
+
+@export("register")
+pub fn export_register() -> i32 { provide { market.pdk.Live } { market.pdk.run_register("inventory", "Inventory") } }
+
+@export("stock")
+pub fn export_stock() -> i32 { provide { market.pdk.Live } { market.pdk.run_input({ input => stock(input) }) } }
+
+@export("take")
+pub fn export_take() -> i32 { provide { market.pdk.Live } { market.pdk.run_json({ input => take(input) }) } }
+
+@export("release")
+pub fn export_release() -> i32 { provide { market.pdk.Live } { market.pdk.run_json({ input => release(input) }) } }
+
+@export("left")
+pub fn export_left() -> i32 { provide { market.pdk.Live } { market.pdk.run_json({ input => left(input) }) } }

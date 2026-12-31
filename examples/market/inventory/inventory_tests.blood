@@ -1,0 +1,49 @@
+namespace inventory
+
+priv fn take_one(key: str, item: str) -> market.api.Held needs { market.pdk.Store } {
+    take(market.api.Take { key: key.clone(), item: item.clone() })
+}
+
+priv fn release_one(key: str) -> u64 needs { market.pdk.Store } { release(market.api.Release { key: key.clone() }).units }
+
+test "a key holds one unit" {
+    provide { market.pdk.Store.Fake } {
+        stock(market.api.Stock { item: "boats/a", units: 1 })
+        assert take_one("a", "boats/a") == market.api.Held.Ok
+        assert take_one("a", "boats/a") == market.api.Held.Ok
+        assert left(["boats/a"]) == [0]
+        assert take_one("b", "boats/a") == market.api.Held.None
+        assert release_one("a") == 1
+        assert release_one("a") == 0
+        assert take_one("b", "boats/a") == market.api.Held.Ok
+    }
+}
+
+test "a key cannot hold two items" {
+    provide { market.pdk.Store.Fake } {
+        stock(market.api.Stock { item: "boats/a", units: 1 })
+        stock(market.api.Stock { item: "boats/b", units: 1 })
+        assert take_one("a", "boats/a") == market.api.Held.Ok
+        assert take_one("a", "boats/b") == market.api.Held.None
+        assert left(["boats/b", "boats/a", "boats/c"]) == [1, 0, 0]
+    }
+}
+
+test "an unknown item has no units" {
+    provide { market.pdk.Store.Fake } {
+        assert take_one("a", "boats/a") == market.api.Held.None
+        assert release_one("a") == 0
+    }
+}
+
+test "a new total does not change what is held" {
+    provide { market.pdk.Store.Fake } {
+        stock(market.api.Stock { item: "boats/a", units: 2 })
+        assert take_one("a", "boats/a") == market.api.Held.Ok
+        assert take_one("b", "boats/a") == market.api.Held.Ok
+        stock(market.api.Stock { item: "boats/a", units: 1 })
+        assert left(["boats/a"]) == [0]
+        stock(market.api.Stock { item: "boats/a", units: 3 })
+        assert left(["boats/a"]) == [1]
+    }
+}

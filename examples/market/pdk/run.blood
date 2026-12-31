@@ -30,8 +30,27 @@ pub fn run_json<In: std.Json, Out: std.Json>(body: In -> Out) -> i32 needs { ext
     extism_pdk.run_json({ (input: In) -> Result<Out, str> => .Ok(body(input)) })
 }
 
+/// Runs a function that takes `In` and returns nothing, such as `stock`.
+pub fn run_input<In: std.Json>(body: In -> ()) -> i32 needs { extism_pdk.Host } {
+    extism_pdk.run_text({ text =>
+        match try std.json.decode<In>(text) {
+            .Ok(input) => {
+                body(input)
+                Result<str, str>.Ok("")
+            }
+            .Err(e) => .Err("the input is not valid: ${e.format()}")
+        }
+    })
+}
+
 /// Writes `value` as the output, and returns the exit code of a good result.
 priv fn output<T: std.Json>(value: T) -> i32 needs { extism_pdk.Host } {
     extism_pdk.output_text(std.json.encode(value))
     0
 }
+
+/// Ends the call with an error, because the plug-in cannot work, such as without its config.
+///
+/// For the host, the plug-in is then defective. To refuse an order or a payment, fail in the closure of `run_book` or
+/// `run_pay`.
+pub fn stop(message: str) -> i32 needs { extism_pdk.Host } { extism_pdk.fail_with(message) }

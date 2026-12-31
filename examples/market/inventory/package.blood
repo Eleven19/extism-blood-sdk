@@ -1,0 +1,7 @@
+/// The plug-in that knows how many units are free. All rental plug-ins can use it.
+Package {
+    name: "inventory"
+    caps: []
+    deps: [Dep { name: "market.api", caps: [] }, Dep { name: "market.pdk", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["register", "stock", "take", "release", "left"] }
+}

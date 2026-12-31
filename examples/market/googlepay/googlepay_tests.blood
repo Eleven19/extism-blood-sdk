@@ -1,0 +1,14 @@
+namespace googlepay
+
+priv fn payment(token: str) -> market.api.Payment {
+    let fields: Map<str, str> = Map.new()
+    fields.insert("token", token.clone())
+    market.api.Payment { key: "b-1", seller: "boats", customer: "Ada", cents: 1, what: "a boat", fields }
+}
+
+test "accepts only its own tokens" {
+    assert check(payment("google-test-token")).is_ok()
+    for token in ["", "apple-test-token"] {
+        assert check(payment(token)) == Result<(), str>.Err("a Google Pay token is necessary")
+    }
+}

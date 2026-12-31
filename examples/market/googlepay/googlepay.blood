@@ -1,0 +1,23 @@
+/// Simulates payments with Google Pay. No money moves, and it has no connection to Google.
+///
+/// The app of the customer makes a token, so nobody here sees a card number. A test token starts with `google-`.
+namespace googlepay
+
+fn check(payment: market.api.Payment) -> Result<(), str> {
+    let token = payment.fields.lookup("token") ?? ""
+    if token.starts_with("google-") { .Ok(()) } else { .Err("a Google Pay token is necessary") }
+}
+
+@export("register")
+pub fn export_register() -> i32 { provide { market.pdk.Live } { market.pdk.run_register("googlepay", "Google Pay") } }
+
+@export("method")
+pub fn export_method() -> i32 {
+    provide { market.pdk.Live } { market.pdk.run_method([market.api.Need { name: "token", example: "google-test-token" }]) }
+}
+
+@export("pay")
+pub fn export_pay() -> i32 { provide { market.pdk.Live } { market.pdk.run_pay("googlepay", { payment => check(payment) }) } }
+
+@export("refund")
+pub fn export_refund() -> i32 { provide { market.pdk.Live } { market.pdk.run_refund() } }

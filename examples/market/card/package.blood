@@ -1,0 +1,7 @@
+/// A plug-in that simulates payments by credit card. The config says which card.
+Package {
+    name: "card"
+    caps: []
+    deps: [Dep { name: "market.api", caps: [] }, Dep { name: "market.pdk", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["register", "method", "pay", "refund"] }
+}

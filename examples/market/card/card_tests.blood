@@ -1,0 +1,62 @@
+namespace card
+
+const VISA: str = "4242424242424242"
+const MASTERCARD: str = "5555555555554444"
+const AMEX: str = "378282246310005"
+const DISCOVER: str = "6011111111111117"
+
+test "each test number has the first digits of its own card" {
+    let cards = [("4", VISA), ("51-55,2221-2720", MASTERCARD), ("34,37", AMEX), ("6011,644-649,65", DISCOVER)]
+    for (prefixes, own) in cards {
+        for (_, number) in cards { assert has_prefix(number, prefixes) == (number == own) }
+    }
+}
+
+test "a range includes its ends" {
+    assert has_prefix("2221", "2221-2720") && has_prefix("2720", "2221-2720")
+    assert !has_prefix("2220", "2221-2720") && !has_prefix("2721", "2221-2720")
+    assert has_prefix("644", "644-649") && has_prefix("649", "644-649")
+    assert !has_prefix("643", "644-649")
+    assert !has_prefix("", "6011,644-649,65") && !has_prefix("6", "6011,644-649,65")
+}
+
+test "checks the last digit" {
+    for number in [VISA, MASTERCARD, AMEX, DISCOVER] { assert luhn(number) }
+    assert !luhn("4242424242424241")
+}
+
+priv fn refusal(number: str) -> str {
+    let brand = Brand { id: "visa", title: "Visa", prefixes: "4", digits: 16, example: VISA.clone() }
+    match check(brand, number) { .Ok(_) => "", .Err(reason) => reason }
+}
+
+test "refuses a number, and does not repeat it" {
+    assert refusal(VISA) == ""
+    assert refusal("") == "a card number is necessary"
+    assert refusal(DISCOVER) == "this is not a Visa card"
+    for number in ["4242424242424241", "424242424242424", "42424242424242426", "4242-4242-4242-4242", "4é"] {
+        assert refusal(number) == "the card number is not correct"
+    }
+}
+
+test "reads the brand from the config" {
+    let values = [("id", "amex"), ("title", "American Express"), ("prefixes", "34,37"), ("digits", "15"), ("example", AMEX)]
+    provide { market.pdk.Settings.Fake(values) } {
+        let amex = brand()?
+        assert amex.digits == 15
+        assert check(amex, AMEX).is_ok()
+        assert check(amex, VISA) == Result<(), str>.Err("this is not an American Express card")
+    }
+}
+
+test "names the config that is missing" {
+    provide { market.pdk.Settings.Fake([("id", "visa"), ("title", "Visa"), ("digits", "16")]) } {
+        let missing: Result<Brand, NoSetting> = try brand()
+        assert missing.is_err()
+        if missing is .Err(e) { assert "$e" == "the config needs `prefixes`" }
+    }
+    provide { market.pdk.Settings.Fake([("id", "visa"), ("title", "Visa"), ("prefixes", "4"), ("digits", "many")]) } {
+        let bad: Result<Brand, NoSetting> = try brand()
+        if bad is .Err(e) { assert "$e" == "the config needs `digits`" } else { assert false }
+    }
+}

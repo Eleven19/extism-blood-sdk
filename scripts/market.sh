@@ -31,7 +31,8 @@ together() {
 }
 
 together "build_plugin hello_plugin" "build_program hello_host.main hello_host" \
-  "build_plugin sailboats" "build_plugin jetskis" "build_plugin videos"
+  "build_plugin sailboats" "build_plugin jetskis" "build_plugin videos" \
+  "build_plugin inventory" "build_plugin card" "build_plugin applepay" "build_plugin googlepay" "build_plugin paypal"
 
 # --- A plug-in and its host ---
 
@@ -49,4 +50,5 @@ imports() {
 imports sailboats "charge hold"
 imports jetskis "charge hold"
 imports videos "charge"
+for plugin in inventory card applepay googlepay paypal; do imports "$plugin" ""; done
 echo "ok: imports"

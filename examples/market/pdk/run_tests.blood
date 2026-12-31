@@ -60,3 +60,23 @@ test "runs a function that cannot fail" {
         assert extism_pdk.Captured.output_text()? == r#"{"units":3}"#
     }
 }
+
+test "stops with a message" {
+    provide { extism_pdk.Host.Capture("") } {
+        assert stop("there is no config") == 1
+        assert extism_pdk.Captured.last_error() == Option.Some("there is no config")
+    }
+}
+
+test "runs a function without output" {
+    let keys: Vec<str> = []
+    provide { extism_pdk.Host.Capture(r#"{"key":"b-1"}"#) } {
+        assert run_input({ r: market.api.Release => keys.push(r.key.clone()) }) == 0
+        assert extism_pdk.Captured.output_text()? == ""
+    }
+    provide { extism_pdk.Host.Capture("{}") } {
+        assert run_input({ r: market.api.Release => keys.push(r.key.clone()) }) == 1
+        assert (extism_pdk.Captured.last_error() ?? "").starts_with("the input is not valid")
+    }
+    assert keys == ["b-1"]
+}
