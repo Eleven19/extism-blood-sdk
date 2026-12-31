@@ -12,13 +12,16 @@ extism=${EXTISM:-extism}
 python=${PYTHON:-python3}
 libextism=${LIBEXTISM:-}
 work=$(mktemp -d)
+work=$(cd "$work" && (pwd -W 2>/dev/null || pwd))
+is_win=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) is_win=1 ;; esac
 servers=()
 http_port=
 https_port=
 
 cleanup() {
   for server in ${servers[@]+"${servers[@]}"}; do
-    kill "$server"
+    kill "$server" 2>/dev/null || true
     wait "$server" 2>/dev/null || true
   done
   rm -rf "$work"
@@ -53,12 +56,19 @@ for program in acceptance greet loud relay; do
 done
 wait
 # The plug-ins of the unit tests, in the text format.
-awk '/^pub const EDGE/ { on = 1; sub(/.*r#"/, "") } on { end = sub(/"#$/, ""); print; if (end) exit }' \
-  core/fixtures_tests.blood >"$work/edge.wasm"
+tr -d '\r' <core/fixtures_tests.blood | awk '/^pub const EDGE/ { on = 1; sub(/.*r#"/, "") } on { end = sub(/"#$/, ""); print; if (end) exit }' \
+  >"$work/edge.wasm"
 
 if [ -n "$libextism" ]; then
-  "${BLOOD_CC:-cc}" -Wall -Wextra -Werror -I"$libextism" scripts/reference.c -L"$libextism" -lextism \
-    -o "$work/reference"
+  libextism=$(cd "$libextism" && (pwd -W 2>/dev/null || pwd))
+  if [ "$is_win" -eq 1 ]; then
+    "${BLOOD_CC:-clang}" --target=x86_64-pc-windows-msvc -Wall -Wextra -Werror -I"$libextism" scripts/reference.c \
+      "$libextism/extism.dll.lib" -o "$work/reference.exe"
+    cp "$libextism/extism.dll" "$work/"
+  else
+    "${BLOOD_CC:-cc}" -Wall -Wextra -Werror -I"$libextism" scripts/reference.c -L"$libextism" -lextism \
+      -o "$work/reference"
+  fi
 else
   need "libextism (LIBEXTISM)"
 fi
@@ -75,7 +85,7 @@ serve() {
     sleep 0.1
   done
   [ -s "$file" ] || fail "a server did not start"
-  printf -v "$1" %s "$(cat "$file")"
+  printf -v "$1" %s "$(tr -d '\r' <"$file")"
 }
 serve http_port
 url="http://127.0.0.1:$http_port"
@@ -174,7 +184,7 @@ fi
 if command -v "$extism" >/dev/null; then
   # Runs the manifest $1 with the function $2 and the input $3, and compares the output.
   cli() {
-    "$extism" call --manifest "$work/$1.json" "$2" --input "$3" "${@:4}" 2>/dev/null >"$work/other" || fail "$1 did not run in the CLI"
+    "$extism" call --manifest "$work/$1.json" "$2" --input "$3" "${@:4}" 2>/dev/null | tr -d '\r' >"$work/other" || fail "$1 did not run in the CLI"
     sdk "$1" "$3" "$2"
     [ "ok $(cat "$work/other")" = "$(cat "$work/sdk")" ] || fail "$1: different from the CLI"
     echo "ok: $1, Extism CLI"
@@ -189,7 +199,7 @@ fi
 
 # --- The example programs ---
 
-[ "$("$work/greet" "$work/greet.wasm" Ada)" = 'Good morning, Ada!' ] || fail "the program greet"
-[ "$("$work/loud" "$work/loud.wasm" hello)" = 'HELLO!' ] || fail "the program loud"
-[ "$("$work/relay" "$work/relay.wasm" hello "$url/echo")" = 'hello' ] || fail "the program relay"
+[ "$("$work/greet" "$work/greet.wasm" Ada | tr -d '\r')" = 'Good morning, Ada!' ] || fail "the program greet"
+[ "$("$work/loud" "$work/loud.wasm" hello | tr -d '\r')" = 'HELLO!' ] || fail "the program loud"
+[ "$("$work/relay" "$work/relay.wasm" hello "$url/echo" | tr -d '\r')" = 'hello' ] || fail "the program relay"
 echo "ok: the example programs"

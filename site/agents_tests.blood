@@ -31,7 +31,7 @@ let x = "[a](calls.md) ![b](pictures/b.svg)"
 "#
 
 test "makes a page for agents" {
-    assert markdown_page(FOR_PEOPLE) == FOR_AGENTS
+    assert markdown_page(FOR_PEOPLE) == FOR_AGENTS.replace("\r\n", "\n")
 }
 
 test "lists each page for agents" {

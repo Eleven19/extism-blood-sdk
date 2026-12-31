@@ -12,7 +12,11 @@ trap 'rm -rf "$work"' EXIT
 
 curl -fsSL --retry 3 --retry-all-errors -o "$work/kernel.wasm" \
   "https://raw.githubusercontent.com/extism/extism/v$version/runtime/src/extism-runtime.wasm"
-echo "$sha256  $work/kernel.wasm" | shasum -a 256 -c - >&2
+if command -v shasum >/dev/null; then
+  echo "$sha256  $work/kernel.wasm" | shasum -a 256 -c - >&2
+else
+  echo "$sha256  $work/kernel.wasm" | sha256sum -c - >&2
+fi
 {
   echo "// The kernel of Extism v$version, runtime/src/extism-runtime.wasm, not changed."
   echo "// Copyright 2022 Dylibso, Inc. BSD-3-Clause, see THIRD-PARTY-NOTICES.md."
