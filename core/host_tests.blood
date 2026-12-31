@@ -134,3 +134,25 @@ test "refuses the wrong argument" {
     let text: Result<str, CallError> = try c.text()
     assert text == Result.Err(CallError.BadReply { name: "f" })
 }
+
+test "lets one plug-in use another one" {
+    provide { Live, std.Log.Null } {
+        let inner = shouter()?
+        defer Plugin.close(move inner)
+        let outer = shouter()?
+        defer Plugin.close(move outer)
+        let steps: Vec<str> = []
+        let out = outer.call_with("run", std.bytes.of_str("hi"), { c =>
+            steps.push("outer")
+            inner.call_with("run", c.bytes()?, { d => steps.push("inner"); "<${d.text()?}>" })?
+        })?
+        assert std.text.from_utf8(out)? == "<hi>"
+        assert steps == ["outer", "inner"]
+        let failed: bool = try {
+            let _ = outer.call_with("run", [], { c => inner.call_with("run", c.bytes()?, { _d => if true { fail Mine.No }; "x" })? })?
+            false
+        } catch { Mine.No => true, _ => ? }
+        assert failed
+        assert outer.call_with("run", std.bytes.of_str("ok"), { c => c.bytes()? })? == std.bytes.of_str("ok")
+    }
+}
