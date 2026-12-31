@@ -28,7 +28,7 @@ const WIDEST: u64 = 600
 /// same in all pictures, and also correct in the dark mode.
 priv fn refused_parts() -> Vec<str> {
     [
-        "<style", "<script", "<image", "<foreignObject", "fill=", "stroke=", "stroke-width=", "style=", "color="
+        "<style", "<script", "<image", "<foreignObject", "stroke=", "stroke-width=", "style=", "color=", "stop-color="
         "font-size=", "font-family=", "font-weight=", "onload=", "onclick="
     ]
 }
@@ -47,7 +47,7 @@ pub fn read_pictures(root: str) -> Pictures needs { std.sys.Fs } fails { Broken 
     }
     if names.is_empty() { return Pictures { cast, drawings } }
     let text = read_text(std.path.join(folder, "cast.svg"))?
-    for tag in ["symbol", "marker"] {
+    for tag in ["symbol", "marker", "linearGradient", "radialGradient", "clipPath"] {
         let _ = replace_between(text, "<$tag id=\"", "</$tag>", { inner =>
             let id = inner.split("\"")[0].clone()
             cast.insert(id, "<$tag id=\"$inner</$tag>")
@@ -85,6 +85,9 @@ priv fn check_drawing(name: str, text: str, cast: Map<str, str>) fails { Broken 
     for part in refused_parts() {
         let found = if part.starts_with("<") { text.contains(part) } else { text.contains(" $part") }
         if found { fail Broken { page, problem: "the picture has $part" } }
+    }
+    if text.replace(" fill=\"url(#cast-", " ").contains(" fill=") {
+        fail Broken { page, problem: "the picture has fill=" }
     }
     if open_tag(text) is .Some(problem) { fail Broken { page, problem } }
     for id in uses(text) {

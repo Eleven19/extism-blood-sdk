@@ -4,6 +4,8 @@ const EYES: str = "<symbol id=\"cast-eyes\" viewBox=\"0 0 9 9\"><circle r=\"1\" 
 const HOST: str = "<symbol id=\"cast-host\" viewBox=\"0 0 9 9\"><path d=\"M0 0\" class=\"p-answer\"/><use href=\"#cast-eyes\"/></symbol>"
 const CARD: str = "<symbol id=\"cast-card\" viewBox=\"0 0 9 9\"><path d=\"M0 0\"/></symbol>"
 const TIP: str = "<marker id=\"cast-tip\" viewBox=\"0 0 9 9\"><path d=\"M0 0\"/></marker>"
+const GRAD: str = "<radialGradient id=\"cast-grad\"><stop offset=\"0%\" class=\"s-ans-hi\"/></radialGradient>"
+const CLIP: str = "<clipPath id=\"cast-clip\"><rect width=\"9\" height=\"9\"/></clipPath>"
 const OPEN: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 200\">"
 
 /// The pictures of a repository that has the cast above, and these drawings.
@@ -11,7 +13,7 @@ priv fn pictures(drawings: [(str, str)]) -> Pictures fails { Broken } {
     provide { std.sys.MemFs } {
         try {
             std.sys.Fs.make_dir_all("/repo/docs/pictures")?
-            std.sys.write_text("/repo/docs/pictures/cast.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\">\n$EYES\n$HOST\n$CARD\n$TIP\n</svg>\n")?
+            std.sys.write_text("/repo/docs/pictures/cast.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\">\n$EYES\n$HOST\n$CARD\n$TIP\n$GRAD\n$CLIP\n</svg>\n")?
             for (name, content) in drawings {
                 std.sys.write_text("/repo/docs/pictures/$name.svg", "$OPEN$content</svg>\n")?
             }
@@ -44,6 +46,8 @@ test "adds only the symbols that the page uses, one time" {
     assert times(text, "id=\"cast-card\"") == 0
     assert text.starts_with("<svg class=\"cast\" aria-hidden=\"true\" width=\"0\" height=\"0\"><defs>")
     assert placed("<path marker-end=\"url(#cast-tip)\"/>", "![a](pictures/wall.svg)\n")?.contains("<marker id=\"cast-tip\"")
+    assert placed("<path fill=\"url(#cast-grad)\" clip-path=\"url(#cast-clip)\"/>", "![a](pictures/wall.svg)\n")?.contains("<radialGradient id=\"cast-grad\"")
+    assert placed("<path fill=\"url(#cast-grad)\" clip-path=\"url(#cast-clip)\"/>", "![a](pictures/wall.svg)\n")?.contains("<clipPath id=\"cast-clip\"")
     assert placed(USE_HOST, "No picture\n")? == render("No picture\n", "").html
 }
 
@@ -58,6 +62,9 @@ priv fn problem_with(content: str) -> str {
 test "refuses a picture that is not correct" {
     for (content, problem) in [
         ("<path fill=\"red\"/>", "the picture has fill=")
+        ("<path fill=\"url(other.svg#a)\"/>", "the picture has fill=")
+        ("<stop stop-color=\"red\"/>", "the picture has stop-color=")
+        ("<path fill=\"url(#cast-ghost)\"/>", "cast-ghost is not in the cast")
         ("<path stroke=\"red\"/>", "the picture has stroke=")
         ("<path style=\"x\"/>", "the picture has style=")
         ("<text font-size=\"9\">a</text>", "the picture has font-size=")

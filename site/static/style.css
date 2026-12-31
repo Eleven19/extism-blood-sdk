@@ -6,38 +6,120 @@
 :root {
   color-scheme: light dark;
   --ground: #f6f7fb;
+  --card-bg: #ffffff;
   --ink: #1b1c36;
+  --ink-hi: #424675;
+  --ink-lo: #121329;
   --quiet: #585b78;
+  --quiet-hi: #949ab8;
+  --quiet-lo: #3e4361;
   --line: #d3d7e6;
   --ask: #b80f2c;
+  --ask-mid: #c91836;
+  --ask-hi: #f24b67;
+  --ask-lo: #7f081d;
   --ask-ground: #fbe8ec;
+  --ask-border: #f3c4ce;
   --answer: #2747b5;
+  --answer-mid: #2d51c9;
+  --answer-hi: #5c7ef2;
+  --answer-lo: #183084;
   --answer-ground: #e5eafb;
+  --answer-border: #c1cff6;
   --code: #eceff8;
   --wall: #1b1c36;
+  --wall-hi: #484d7d;
+  --wall-lo: #111226;
   --soft: #d3d7e6;
+  --soft-lo: #bcc2db;
+  --eye-white: #ffffff;
+  --eye-pupil: #161830;
+  --blush: rgba(255, 130, 150, 0.42);
+  --shine: rgba(255, 255, 255, 0.46);
+  --shine-soft: rgba(255, 255, 255, 0.24);
+  --shade: rgba(16, 18, 42, 0.18);
+  --shade-strong: rgba(16, 18, 42, 0.30);
+  --shadow: rgba(20, 24, 56, 0.16);
+  --sky-top: #d6e6fb;
+  --sky-bot: #f5f8fd;
+  --cloud: rgba(255, 255, 255, 0.88);
   --sand: #ecd9b0;
-  --sea: #a9d8d0;
-  --wave: #7fc0b6;
+  --sand-hi: #f7ead0;
+  --sand-lo: #d6bc88;
+  --sea: #8ad0c7;
+  --sea-bot: #5ba9a6;
+  --wave: rgba(255, 255, 255, 0.45);
   --wood: #b98d5c;
+  --wood-hi: #d1a574;
+  --wood-lo: #885d34;
+  --window-bg: #26294a;
+  --window-pane: #f9fafe;
+  --hat-light: #efe1c2;
+  --hat-lo: #d2be96;
+  --star: #ffd166;
+  --chip: #e2b857;
+  --on-answer: #ffffff;
+  --code-ask: #b80f2c;
+  --code-answer: #2244b8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --ground: #151630;
+    --card-bg: #1e2042;
     --ink: #e9eaf6;
+    --ink-hi: #595e94;
+    --ink-lo: #282b52;
     --quiet: #a5a8c6;
+    --quiet-hi: #a4aad1;
+    --quiet-lo: #50557a;
     --line: #35385e;
     --ask: #ff8595;
+    --ask-mid: #f25772;
+    --ask-hi: #ff94a6;
+    --ask-lo: #a61e38;
     --ask-ground: #3a1a33;
+    --ask-border: #612c48;
     --answer: #9db4ff;
+    --answer-mid: #5f82f5;
+    --answer-hi: #9db6ff;
+    --answer-lo: #2944a3;
     --answer-ground: #1f2a5c;
+    --answer-border: #36498f;
     --code: #1d1f40;
     --wall: #e9eaf6;
+    --wall-hi: #ffffff;
+    --wall-lo: #656b96;
     --soft: #454974;
+    --soft-lo: #32365c;
+    --eye-white: #f7f8ff;
+    --eye-pupil: #14162b;
+    --blush: rgba(255, 145, 165, 0.36);
+    --shine: rgba(255, 255, 255, 0.42);
+    --shine-soft: rgba(255, 255, 255, 0.18);
+    --shade: rgba(8, 9, 24, 0.28);
+    --shade-strong: rgba(8, 9, 24, 0.45);
+    --shadow: rgba(5, 6, 18, 0.46);
+    --sky-top: #182047;
+    --sky-bot: #27305e;
+    --cloud: rgba(165, 180, 230, 0.18);
     --sand: #6b5a3c;
-    --sea: #1f5a5a;
-    --wave: #2f7a76;
+    --sand-hi: #85704f;
+    --sand-lo: #52432c;
+    --sea: #266c6d;
+    --sea-bot: #17444a;
+    --wave: rgba(168, 224, 220, 0.26);
     --wood: #8a6a48;
+    --wood-hi: #9e7a54;
+    --wood-lo: #573e26;
+    --window-bg: #151730;
+    --window-pane: #23264c;
+    --hat-light: #dfd0ae;
+    --hat-lo: #b8a57e;
+    --star: #ffd875;
+    --chip: #e8c468;
+    --on-answer: #121533;
+    --code-ask: #ff94a6;
+    --code-answer: #9db6ff;
   }
 }
 
@@ -139,23 +221,86 @@ article > .picture { margin-block: 1.75rem; }
 .p-ink { fill: var(--ink); }
 .p-quiet, .picture .p-quiet { fill: var(--quiet); }
 .p-paper, .picture .p-paper { fill: var(--ground); }
+.p-card { fill: var(--card-bg); }
 .p-soft { fill: var(--soft); }
+.p-soft-lo { fill: var(--soft-lo); }
 .p-ask, .picture .p-ask { fill: var(--ask); }
+.p-ask-mid { fill: var(--ask-mid); }
+.p-ask-hi { fill: var(--ask-hi); }
+.p-ask-lo { fill: var(--ask-lo); }
 .p-ask-ground { fill: var(--ask-ground); }
 .p-answer, .picture .p-answer { fill: var(--answer); }
+.p-answer-mid { fill: var(--answer-mid); }
+.p-answer-hi { fill: var(--answer-hi); }
+.p-answer-lo { fill: var(--answer-lo); }
 .p-answer-ground { fill: var(--answer-ground); }
+.picture .p-code.p-ask { fill: var(--code-ask); }
+.picture .p-code.p-answer { fill: var(--code-answer); }
+.picture .p-on-answer { fill: var(--on-answer); }
+.p-eye { fill: var(--eye-white); }
+.p-pupil { fill: var(--eye-pupil); }
+.p-blush { fill: var(--blush); }
+.p-shine { fill: var(--shine); }
+.p-shine-soft { fill: var(--shine-soft); }
+.p-shade { fill: var(--shade); }
+.p-shade-strong { fill: var(--shade-strong); }
+.p-shadow { fill: var(--shadow); }
+.p-hat-light { fill: var(--hat-light); }
+.p-hat-lo { fill: var(--hat-lo); }
+.p-star { fill: var(--star); }
+.p-chip { fill: var(--chip); }
+.p-cloud { fill: var(--cloud); }
 .p-sand { fill: var(--sand); }
+.p-sand-hi { fill: var(--sand-hi); }
+.p-sand-lo { fill: var(--sand-lo); }
 .p-sea { fill: var(--sea); }
 .p-wave { fill: var(--wave); }
 .p-wood { fill: var(--wood); }
-.p-line, .p-line-ask, .p-line-answer, .p-line-paper, .p-line-quiet { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.p-wood-hi { fill: var(--wood-hi); }
+.p-wood-lo { fill: var(--wood-lo); }
+.p-win-bg { fill: var(--window-bg); }
+.p-win-pane { fill: var(--window-pane); }
+.p-wall-fill { fill: var(--wall); }
+.p-wall-hi { fill: var(--wall-hi); }
+.p-wall-lo { fill: var(--wall-lo); }
+.p-room-host { fill: var(--answer-ground); stroke: var(--answer-border); stroke-width: 1.5; }
+.p-room-plug { fill: var(--ask-ground); stroke: var(--ask-border); stroke-width: 1.5; }
+.p-room-plain { fill: var(--card-bg); stroke: var(--line); stroke-width: 1.5; }
+.p-pill { fill: var(--card-bg); stroke: var(--line); stroke-width: 1.25; }
+.p-pill-ask { fill: var(--ask-ground); stroke: var(--ask-border); stroke-width: 1.25; }
+.p-pill-answer { fill: var(--answer-ground); stroke: var(--answer-border); stroke-width: 1.25; }
+.p-line, .p-line-ask, .p-line-answer, .p-line-paper, .p-line-quiet, .p-line-pupil, .p-line-eye, .p-line-wood, .p-line-shine { fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .p-line-ask { stroke: var(--ask); }
 .p-line-answer { stroke: var(--answer); }
-.p-line-paper { stroke: var(--ground); stroke-width: 4; }
-.p-line-quiet { stroke: var(--quiet); }
-.p-edge { fill: var(--ground); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.p-line-paper { stroke: var(--ground); stroke-width: 3.5; }
+.p-line-quiet { stroke: var(--quiet); stroke-width: 2.2; }
+.p-line-pupil { stroke: var(--eye-pupil); stroke-width: 2.8; }
+.p-line-eye { stroke: var(--eye-white); stroke-width: 2.8; }
+.p-line-wood { stroke: var(--wood-lo); stroke-width: 1.5; }
+.p-line-shine { stroke: var(--shine); stroke-width: 2.2; }
+.p-line-siding { fill: none; stroke: var(--shade); stroke-width: 1; }
+.p-edge { fill: var(--card-bg); stroke: var(--ink); stroke-width: 2.4; stroke-linejoin: round; }
 .p-dash { stroke-dasharray: 5 6; }
 .p-wall { fill: none; stroke: var(--wall); stroke-width: 7; }
+.p-dim { opacity: 0.45; }
+.p-faint { opacity: 0.28; }
+.s-ask-hi { stop-color: var(--ask-hi); }
+.s-ask { stop-color: var(--ask-mid); }
+.s-ask-lo { stop-color: var(--ask-lo); }
+.s-ans-hi { stop-color: var(--answer-hi); }
+.s-ans { stop-color: var(--answer-mid); }
+.s-ans-lo { stop-color: var(--answer-lo); }
+.s-ada-hi { stop-color: var(--ink-hi); }
+.s-ada-lo { stop-color: var(--ink-lo); }
+.s-ben-hi { stop-color: var(--quiet-hi); }
+.s-ben { stop-color: var(--quiet); }
+.s-ben-lo { stop-color: var(--quiet-lo); }
+.s-sky-top { stop-color: var(--sky-top); }
+.s-sky-bot { stop-color: var(--sky-bot); }
+.s-sea-top { stop-color: var(--sea); }
+.s-sea-bot { stop-color: var(--sea-bot); }
+.s-sand-hi { stop-color: var(--sand-hi); }
+.s-sand-lo { stop-color: var(--sand-lo); }
 
 /* The wall between a plug-in and its host */
 .demo form { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-bottom: 1.5rem; }

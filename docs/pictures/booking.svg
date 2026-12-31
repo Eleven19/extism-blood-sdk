@@ -1,44 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 552">
-<use href="#cast-ada" x="52" y="2" width="74" height="94"/>
-<text x="140" y="42">Ada</text>
-<text x="140" y="70">wants a jet ski for two hours</text>
-<path class="p-line" d="M89 102V136" marker-end="url(#cast-plain)"/>
-<text class="p-code" x="104" y="125">book</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 562">
+<!-- Ada at top -->
+<use href="#cast-ada" x="46" y="4" width="80" height="102"/>
+<text x="142" y="44">Ada</text>
+<text x="142" y="72">wants a jet ski for two hours</text>
+<path class="p-line" d="M86 108V142" marker-end="url(#cast-plain)"/>
+<text class="p-code" x="102" y="131">book</text>
 
-<rect class="p-answer-ground" x="4" y="142" width="170" height="406" rx="12"/>
-<use href="#cast-host" x="43" y="262" width="92" height="117"/>
-<text class="p-mid" x="89" y="410">The host</text>
+<!-- Room shadows -->
+<rect class="p-shadow" x="8" y="152" width="166" height="404" rx="14"/>
+<rect class="p-shadow" x="410" y="152" width="184" height="180" rx="14"/>
+<rect class="p-shadow" x="410" y="342" width="184" height="92" rx="14"/>
+<rect class="p-shadow" x="410" y="444" width="184" height="112" rx="14"/>
 
-<rect class="p-ask-ground" x="404" y="142" width="192" height="180" rx="12"/>
-<path class="p-wall" d="M404 142V172M404 188V212M404 228V252M404 268V292M404 308V322"/>
-<use href="#cast-plugin" x="424" y="176" width="78" height="99"/>
-<text x="508" y="190">Jet skis</text>
-<use href="#cast-jetski" x="510" y="206" width="78" height="49"/>
+<!-- Host room -->
+<rect class="p-room-host" x="4" y="146" width="166" height="404" rx="14"/>
+<path class="p-shine-soft" d="M18 148H156Q168 148 168 160V166H6V160Q6 148 18 148Z"/>
+<use href="#cast-host" x="38" y="266" width="98" height="125"/>
+<text class="p-mid" x="87" y="418">The host</text>
 
-<rect class="p-ask-ground" x="404" y="332" width="192" height="92" rx="12"/>
-<path class="p-wall" d="M404 332V376M404 392V424"/>
-<use href="#cast-plugin" x="428" y="344" width="54" height="69"/>
-<text x="496" y="360">Inventory</text>
-<use href="#cast-boxes" x="498" y="371" width="58" height="44"/>
+<!-- Jet skis room + wall -->
+<rect class="p-room-plug" x="406" y="146" width="184" height="180" rx="14"/>
+<use href="#cast-plugin" x="424" y="182" width="76" height="97"/>
+<text x="506" y="196">Jet skis</text>
+<use href="#cast-jetski" x="508" y="214" width="74" height="47"/>
+<rect class="p-wall-fill" x="401" y="146" width="10" height="28" rx="2"/>
+<rect class="p-wall-hi" x="402" y="147" width="3" height="26" rx="1"/>
+<rect class="p-wall-fill" x="401" y="194" width="10" height="20" rx="2"/>
+<rect class="p-wall-hi" x="402" y="195" width="3" height="18" rx="1"/>
+<rect class="p-wall-fill" x="401" y="234" width="10" height="20" rx="2"/>
+<rect class="p-wall-hi" x="402" y="235" width="3" height="18" rx="1"/>
+<rect class="p-wall-fill" x="401" y="274" width="10" height="20" rx="2"/>
+<rect class="p-wall-hi" x="402" y="275" width="3" height="18" rx="1"/>
+<rect class="p-wall-fill" x="401" y="314" width="10" height="12" rx="2"/>
 
-<rect class="p-ask-ground" x="404" y="434" width="192" height="114" rx="12"/>
-<path class="p-wall" d="M404 434V464M404 480V512M404 528V548"/>
-<use href="#cast-plugin" x="428" y="456" width="54" height="69"/>
-<text x="496" y="472">Discover</text>
-<use href="#cast-card" x="498" y="484" width="58" height="40"/>
+<!-- Inventory room + wall -->
+<rect class="p-room-plug" x="406" y="336" width="184" height="92" rx="14"/>
+<use href="#cast-plugin" x="428" y="349" width="54" height="69"/>
+<text x="494" y="365">Inventory</text>
+<use href="#cast-boxes" x="496" y="375" width="60" height="46"/>
+<rect class="p-wall-fill" x="401" y="336" width="10" height="42" rx="2"/>
+<rect class="p-wall-hi" x="402" y="337" width="3" height="40" rx="1"/>
+<rect class="p-wall-fill" x="401" y="398" width="10" height="30" rx="2"/>
+<rect class="p-wall-hi" x="402" y="399" width="3" height="28" rx="1"/>
 
-<path class="p-line-answer" d="M180 180H424" marker-end="url(#cast-to-plugin)"/>
-<text class="p-code p-answer" x="196" y="171">1 book</text>
-<path class="p-line-ask" d="M420 220H182" marker-end="url(#cast-to-host)"/>
-<text class="p-code p-ask" x="196" y="211">2 hold</text>
-<path class="p-line-ask" d="M420 260H182" marker-end="url(#cast-to-host)"/>
-<text class="p-code p-ask" x="196" y="251">4 charge 180.00</text>
-<path class="p-line-ask" d="M420 300H182" marker-end="url(#cast-to-host)"/>
-<text class="p-code p-ask" x="196" y="291">7 booked</text>
-<path class="p-line-answer" d="M180 384H424" marker-end="url(#cast-to-plugin)"/>
-<text class="p-code p-answer" x="196" y="375">3 take</text>
-<path class="p-line-answer" d="M180 472H424" marker-end="url(#cast-to-plugin)"/>
-<text class="p-code p-answer" x="196" y="463">5 pay 180.00</text>
-<path class="p-line-ask" d="M420 520H182" marker-end="url(#cast-to-host)"/>
-<text class="p-code p-ask" x="196" y="511">6 discover-1</text>
+<!-- Discover room + wall -->
+<rect class="p-room-plug" x="406" y="438" width="184" height="112" rx="14"/>
+<use href="#cast-plugin" x="428" y="460" width="54" height="69"/>
+<text x="494" y="476">Discover</text>
+<use href="#cast-card" x="496" y="487" width="60" height="42"/>
+<rect class="p-wall-fill" x="401" y="438" width="10" height="28" rx="2"/>
+<rect class="p-wall-hi" x="402" y="439" width="3" height="26" rx="1"/>
+<rect class="p-wall-fill" x="401" y="486" width="10" height="28" rx="2"/>
+<rect class="p-wall-hi" x="402" y="487" width="3" height="26" rx="1"/>
+<rect class="p-wall-fill" x="401" y="534" width="10" height="16" rx="2"/>
+
+<!-- Call arrows and labels -->
+<path class="p-line-answer" d="M174 184H424" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code p-answer" x="188" y="175">1 book</text>
+<path class="p-line-ask" d="M422 224H176" marker-end="url(#cast-to-host)"/>
+<text class="p-code p-ask" x="188" y="215">2 hold</text>
+<path class="p-line-ask" d="M422 264H176" marker-end="url(#cast-to-host)"/>
+<text class="p-code p-ask" x="188" y="255">4 charge 180.00</text>
+<path class="p-line-ask" d="M422 304H176" marker-end="url(#cast-to-host)"/>
+<text class="p-code p-ask" x="188" y="295">7 booked</text>
+<path class="p-line-answer" d="M174 388H424" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code p-answer" x="188" y="379">3 take</text>
+<path class="p-line-answer" d="M174 476H424" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code p-answer" x="188" y="467">5 pay 180.00</text>
+<path class="p-line-ask" d="M422 524H176" marker-end="url(#cast-to-host)"/>
+<text class="p-code p-ask" x="188" y="515">6 discover-1</text>
 </svg>
