@@ -1,0 +1,116 @@
+namespace site
+
+const EYES: str = "<symbol id=\"cast-eyes\" viewBox=\"0 0 9 9\"><circle r=\"1\" class=\"p-paper\"/></symbol>"
+const HOST: str = "<symbol id=\"cast-host\" viewBox=\"0 0 9 9\"><path d=\"M0 0\" class=\"p-answer\"/><use href=\"#cast-eyes\"/></symbol>"
+const CARD: str = "<symbol id=\"cast-card\" viewBox=\"0 0 9 9\"><path d=\"M0 0\"/></symbol>"
+const TIP: str = "<marker id=\"cast-tip\" viewBox=\"0 0 9 9\"><path d=\"M0 0\"/></marker>"
+const OPEN: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 200\">"
+
+/// The pictures of a repository that has the cast above, and these drawings.
+priv fn pictures(drawings: [(str, str)]) -> Pictures fails { Broken } {
+    provide { std.sys.MemFs } {
+        try {
+            std.sys.Fs.make_dir_all("/repo/docs/pictures")?
+            std.sys.write_text("/repo/docs/pictures/cast.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\">\n$EYES\n$HOST\n$CARD\n$TIP\n</svg>\n")?
+            for (name, content) in drawings {
+                std.sys.write_text("/repo/docs/pictures/$name.svg", "$OPEN$content</svg>\n")?
+            }
+        } catch { std.sys.IoError { path, .. } => fail Broken { page: path, problem: "the test cannot write" } }
+        read_pictures("/repo")?
+    }
+}
+
+priv fn placed(content: str, markdown: str) -> str fails { Broken } {
+    let used = Set.new<str>()
+    pictures([("wall", content.clone())])?.place(render(markdown, "").html, "page", mut used)?
+}
+
+priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+const USE_HOST: str = "<use href=\"#cast-host\" x=\"1\"/>"
+
+test "puts a picture into the page" {
+    let used = Set.new<str>()
+    let text = pictures([("wall", USE_HOST)])?.place(render("Hi\n\n![One \"a\"\ntwo](pictures/wall.svg)\n", "").html, "page", mut used)?
+    assert text.contains("<figure class=\"picture\"><svg role=\"img\" aria-label=\"One &quot;a&quot; two\" viewBox=\"0 0 600 200\">$USE_HOST</svg></figure>")
+    assert !text.contains("<img") && !text.contains("xmlns")
+    assert used.contains("wall")
+}
+
+test "adds only the symbols that the page uses, one time" {
+    let text = placed(USE_HOST, "![a](pictures/wall.svg)\n\n![b](pictures/wall.svg)\n")?
+    assert times(text, "id=\"cast-host\"") == 1
+    assert times(text, "id=\"cast-eyes\"") == 1
+    assert times(text, "id=\"cast-card\"") == 0
+    assert text.starts_with("<svg class=\"cast\" aria-hidden=\"true\" width=\"0\" height=\"0\"><defs>")
+    assert placed("<path marker-end=\"url(#cast-tip)\"/>", "![a](pictures/wall.svg)\n")?.contains("<marker id=\"cast-tip\"")
+    assert placed(USE_HOST, "No picture\n")? == render("No picture\n", "").html
+}
+
+/// The problem of a picture with this content.
+priv fn problem_with(content: str) -> str {
+    match try placed(content, "![a](pictures/wall.svg)\n") {
+        .Ok(_) => "none"
+        .Err(broken) => { assert broken.page == "docs/pictures/wall.svg"; broken.problem.clone() }
+    }
+}
+
+test "refuses a picture that is not correct" {
+    for (content, problem) in [
+        ("<path fill=\"red\"/>", "the picture has fill=")
+        ("<path stroke=\"red\"/>", "the picture has stroke=")
+        ("<path style=\"x\"/>", "the picture has style=")
+        ("<text font-size=\"9\">a</text>", "the picture has font-size=")
+        ("<style>a</style>", "the picture has <style")
+        ("<script>a</script>", "the picture has <script")
+        ("<image/>", "the picture has <image")
+        ("<foreignObject></foreignObject>", "the picture has <foreignObject")
+        ("<path id=\"a\"/>", "the picture has id=")
+        ("<use href=\"#cast-ghost\"/>", "cast-ghost is not in the cast")
+        ("<path marker-end=\"url(#cast-ghost)\"/>", "cast-ghost is not in the cast")
+        ("<use href=\"other.svg#a\"/>", "other.svg#a is not in the cast")
+        ("<g><path/>", "<g> is not closed")
+        ("<g><path/></text>", "<g> is not closed")
+        ("</g>", "</g> closes nothing")
+    ] {
+        assert problem_with(content) == problem
+    }
+}
+
+test "refuses a picture with a wrong frame" {
+    let cast = Map.new<str, str>()
+    let wide = try check_picture("wall", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 601 200\"></svg>", cast)
+    assert wide is .Err(broken) && broken.problem == "the picture is wider than 600"
+    let other = try check_picture("wall", "<svg viewBox=\"0 0 600 200\"></svg>", cast)
+    assert other is .Err(broken) && broken.problem.starts_with("the picture must start with")
+}
+
+/// The problem of a page, for a repository with the picture `wall`.
+priv fn page_problem(markdown: str) -> str {
+    match try placed(USE_HOST, markdown) {
+        .Ok(_) => "none"
+        .Err(broken) => { assert broken.page == "page"; broken.problem.clone() }
+    }
+}
+
+test "refuses a page with a wrong picture" {
+    assert page_problem("![](pictures/wall.svg)\n") == "the picture wall has no description"
+    assert page_problem("![a](pictures/none.svg)\n") == "there is no picture none"
+    assert page_problem("Text ![a](pictures/wall.svg) more\n") == "the picture wall needs a paragraph of its own"
+}
+
+test "stops if no page uses a picture" {
+    let all = pictures([("wall", USE_HOST), ("door", USE_HOST)])?
+    let used = Set.new<str>()
+    let _ = used.insert("wall")
+    assert (try check_used(all, used)) is .Err(broken) && broken.page == "docs/pictures/door.svg" && broken.problem == "no page uses this picture"
+    let _ = used.insert("door")
+    check_used(all, used)?
+}
+
+test "works without pictures" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/repo")?
+        assert read_pictures("/repo")?.drawings.is_empty()
+    }
+}

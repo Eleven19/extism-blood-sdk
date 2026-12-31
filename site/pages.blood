@@ -88,14 +88,18 @@ pub fn site_files(root: str, base: str) -> Vec<File> needs { std.sys.Fs } fails 
     let version = package_version(root)?
     let pages: Vec<Page> = []
     for section in sections() { for page in section.pages { pages.push(page.clone()) } }
+    let pictures = read_pictures(root)?
+    let used = Set.new<str>()
     for i in 0..pages.len() {
         let page = pages[i].clone()
         let text = page_text(page.slug, root)?.replace("{version}", version)
         let body = render(include_code(text, page.slug, root)?, base)
+        body.html = pictures.place(body.html, page.slug, mut used)?
         let before: Option<Page> = if i > 0 { Option.Some(pages[i - 1].clone()) } else { .None }
         let after: Option<Page> = if i + 1 < pages.len() { Option.Some(pages[i + 1].clone()) } else { .None }
         files.push(html_file("${page.slug}/index.html", guide_page(page, body, before, after, base)))
     }
+    check_used(pictures, used)?
     for (name, media_type) in static_files() {
         let bytes = read(std.path.join(root, "site/static/$name"))?
         files.push(File { path: name.clone(), media_type: media_type.clone(), bytes })

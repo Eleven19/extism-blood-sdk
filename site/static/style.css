@@ -15,6 +15,11 @@
   --answer-ground: #e5eafb;
   --code: #eceff8;
   --wall: #1b1c36;
+  --soft: #d3d7e6;
+  --sand: #ecd9b0;
+  --sea: #a9d8d0;
+  --wave: #7fc0b6;
+  --wood: #b98d5c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -28,6 +33,11 @@
     --answer-ground: #1f2a5c;
     --code: #1d1f40;
     --wall: #e9eaf6;
+    --soft: #454974;
+    --sand: #6b5a3c;
+    --sea: #1f5a5a;
+    --wave: #2f7a76;
+    --wood: #8a6a48;
   }
 }
 
@@ -115,6 +125,37 @@ td code { white-space: nowrap; }
 .code:hover .copy, .copy:focus-visible { opacity: 1; }
 .copy:hover { color: var(--answer); }
 @media (hover: none) { .copy { opacity: 1; } }
+
+/* Pictures. The files in docs/pictures have only these classes, and no colors of their own. */
+.cast { position: absolute; }
+article > .cast + * { margin-top: 0; }
+article > .picture { margin-block: 1.75rem; }
+.picture svg { display: block; width: 100%; max-width: 40rem; height: auto; }
+.picture text { font: 600 15px Next, system-ui, sans-serif; fill: var(--ink); }
+.picture .p-code { font-family: Mono, ui-monospace, monospace; font-weight: 500; }
+@media (max-width: 40rem) { .picture text { font-size: 19.5px; } }
+.p-mid { text-anchor: middle; }
+.p-end { text-anchor: end; }
+.p-ink { fill: var(--ink); }
+.p-quiet, .picture .p-quiet { fill: var(--quiet); }
+.p-paper { fill: var(--ground); }
+.p-soft { fill: var(--soft); }
+.p-ask, .picture .p-ask { fill: var(--ask); }
+.p-ask-ground { fill: var(--ask-ground); }
+.p-answer, .picture .p-answer { fill: var(--answer); }
+.p-answer-ground { fill: var(--answer-ground); }
+.p-sand { fill: var(--sand); }
+.p-sea { fill: var(--sea); }
+.p-wave { fill: var(--wave); }
+.p-wood { fill: var(--wood); }
+.p-line, .p-line-ask, .p-line-answer, .p-line-paper, .p-line-quiet { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.p-line-ask { stroke: var(--ask); }
+.p-line-answer { stroke: var(--answer); }
+.p-line-paper { stroke: var(--ground); stroke-width: 4; }
+.p-line-quiet { stroke: var(--quiet); }
+.p-edge { fill: var(--ground); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.p-dash { stroke-dasharray: 5 6; }
+.p-wall { fill: none; stroke: var(--wall); stroke-width: 7; }
 
 /* The wall between a plug-in and its host */
 .demo form { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-bottom: 1.5rem; }

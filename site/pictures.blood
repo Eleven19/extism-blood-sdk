@@ -1,0 +1,185 @@
+/// The pictures of the guides.
+///
+/// A guide names a picture as Markdown does: `![DESCRIPTION](pictures/NAME.svg)`. The site puts the
+/// drawing into the page, so it has the colors and the fonts of the page. The characters are in
+/// `cast.svg`, and a page gets only those that it uses.
+namespace site
+
+/// The pictures of `docs/pictures`.
+pub struct Pictures {
+    /// The symbols and markers of `cast.svg`: the id, and the complete element.
+    pub cast: Map<str, str>
+    /// The name of each picture, and its drawing.
+    pub drawings: Map<str, Drawing>
+}
+
+/// A picture that obeys the rules.
+pub struct Drawing {
+    /// The width and the height, such as `0 0 600 200`.
+    pub view_box: str
+    /// What is between `<svg ..>` and `</svg>`.
+    pub content: str
+}
+
+/// The largest width. With it, the text of a picture is large enough on a phone.
+const WIDEST: u64 = 600
+
+/// What a picture must not have. Its colors and sizes come from `style.css`, so that they are the
+/// same in all pictures, and also correct in the dark mode.
+priv fn refused_parts() -> Vec<str> {
+    [
+        "<style", "<script", "<image", "<foreignObject", "fill=", "stroke=", "stroke-width=", "style=", "color="
+        "font-size=", "font-family=", "font-weight=", "onload=", "onclick="
+    ]
+}
+
+/// Reads and checks all pictures of the repository at `root`.
+pub fn read_pictures(root: str) -> Pictures needs { std.sys.Fs } fails { Broken } {
+    let cast = Map.new<str, str>()
+    let drawings = Map.new<str, Drawing>()
+    let folder = std.path.join(root, "docs/pictures")
+    let names: Vec<str> = []
+    if std.sys.Fs.exists(folder) catch { std.sys.IoError { .. } => false } {
+        let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => {
+            fail Broken { page: "docs/pictures", problem: "cannot read the folder" }
+        } }
+        for entry in entries { names.push(std.text.strip_suffix(entry.name, ".svg") ?? continue) }
+    }
+    if names.is_empty() { return Pictures { cast, drawings } }
+    let text = read_text(std.path.join(folder, "cast.svg"))?
+    for tag in ["symbol", "marker"] {
+        let _ = replace_between(text, "<$tag id=\"", "</$tag>", { inner =>
+            let id = inner.split("\"")[0].clone()
+            cast.insert(id, "<$tag id=\"$inner</$tag>")
+            ""
+        })
+    }
+    check_drawing("cast", text, cast)?
+    for name in names {
+        if name == "cast" { continue }
+        drawings.insert(name.clone(), check_picture(name, read_text(std.path.join(folder, "$name.svg"))?, cast)?)
+    }
+    Pictures { cast, drawings }
+}
+
+/// Checks one picture. Its frame must be `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 W H">`.
+pub fn check_picture(name: str, text: str, cast: Map<str, str>) -> Drawing fails { Broken } {
+    let start = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 "
+    let page = "docs/pictures/$name.svg"
+    let inner = std.text.strip_suffix(std.text.strip_prefix(text.trim(), start) ?? "", "</svg>") ?? {
+        fail Broken { page, problem: "the picture must start with ${start}W H\"> and end with </svg>" }
+    }
+    let parts = std.text.split_once(inner, "\">") catch { std.NotFound { .. } => {
+        fail Broken { page, problem: "the picture must start with ${start}W H\"> and end with </svg>" }
+    } }
+    let width = std.text.parse_u64(parts.before.split(" ")[0]) ?? WIDEST + 1
+    if width > WIDEST { fail Broken { page, problem: "the picture is wider than $WIDEST" } }
+    if parts.after.contains(" id=") { fail Broken { page, problem: "the picture has id=" } }
+    check_drawing(name, parts.after, cast)?
+    Drawing { view_box: "0 0 ${parts.before}", content: parts.after.trim() }
+}
+
+/// Checks what a picture and the cast have in common.
+priv fn check_drawing(name: str, text: str, cast: Map<str, str>) fails { Broken } {
+    let page = "docs/pictures/$name.svg"
+    for part in refused_parts() {
+        let found = if part.starts_with("<") { text.contains(part) } else { text.contains(" $part") }
+        if found { fail Broken { page, problem: "the picture has $part" } }
+    }
+    if open_tag(text) is .Some(problem) { fail Broken { page, problem } }
+    for id in uses(text) {
+        if !cast.contains(id) { fail Broken { page, problem: "$id is not in the cast" } }
+    }
+}
+
+/// What is wrong with the tags of `text`, if one is not closed.
+priv fn open_tag(text: str) -> Option<str> {
+    let open: Vec<str> = []
+    let from: u64 = 0
+    while true {
+        let at = text.find_from("<", from) ?? break
+        if text[at..text.len()].starts_with("<!--") {
+            from = text.find_from("-->", at) ?? return .Some("a comment is not closed")
+            continue
+        }
+        let end = text.find_from(">", at) ?? return .Some("a tag has no end")
+        let tag = text[at + 1..end].clone()
+        from = end
+        if tag.starts_with("/") {
+            let last = open.pop() ?? return .Some("<$tag> closes nothing")
+            if "/$last" != tag { return .Some("<$last> is not closed") }
+        } else if !tag.ends_with("/") {
+            open.push(tag.replace("\n", " ").split(" ")[0].clone())
+        }
+    }
+    let last = open.pop() ?? return .None
+    .Some("<$last> is not closed")
+}
+
+/// The ids that `text` uses, through `href="#ID"` and `url(#ID)`.
+priv fn uses(text: str) -> Vec<str> {
+    let ids: Vec<str> = []
+    for (open, close) in [(" href=\"", "\""), ("url(", ")")] {
+        let from: u64 = 0
+        while true {
+            let start = (text.find_from(open, from) ?? break) + open.len()
+            let end = text.find_from(close, start) ?? break
+            let target = text[start..end].clone()
+            ids.push(std.text.strip_prefix(target, "#") ?? target)
+            from = end
+        }
+    }
+    ids
+}
+
+/// Puts the drawings into the HTML of a page, in the place of its `img` elements. `used` gets the
+/// names of the pictures.
+pub fn Pictures.place(pictures: Pictures, text: str, page: str, mut used: Set<str>) -> str fails { Broken } {
+    let needed: Vec<str> = []
+    let out = replace_between(text, "<p><img src=\"pictures/", "</p>", { inner =>
+        let parts = std.text.split_once(inner, ".svg\" alt=\"") catch { std.NotFound { .. } => {
+            fail Broken { page: page.clone(), problem: "the picture ${inner.split("\"")[0]} is not an SVG file" }
+        } }
+        let name = parts.before.clone()
+        let drawing = pictures.drawings.get_view(name) ?? {
+            fail Broken { page: page.clone(), problem: "there is no picture $name" }
+        }
+        let description = std.text.strip_suffix(parts.after, "\">") ?? ""
+        if parts.after == "\">" { fail Broken { page: page.clone(), problem: "the picture $name has no description" } }
+        if description.is_empty() || description.contains("\"") { fail not_alone(page, name) }
+        let _ = used.insert(name)
+        for id in uses(drawing.content) { needed.push(id.clone()) }
+        "<figure class=\"picture\"><svg role=\"img\" aria-label=\"${description.replace("\n", " ")}\" viewBox=\"${drawing.view_box}\">${drawing.content}</svg></figure>"
+    })?
+    let left = std.text.split_once(out, "<img src=\"pictures/") catch { std.NotFound { .. } => {
+        return if needed.is_empty() { out } else { "${pictures.symbols(needed)}$out" }
+    } }
+    fail not_alone(page, left.after.split(".svg")[0])
+}
+
+priv fn not_alone(page: str, name: str) -> Broken {
+    Broken { page: page.clone(), problem: "the picture $name needs a paragraph of its own" }
+}
+
+/// The symbols with these ids, and the symbols that they use, each one time.
+priv fn Pictures.symbols(pictures: Pictures, move ids: Vec<str>) -> str {
+    let out = ""
+    let done = Set.new<str>()
+    let at: u64 = 0
+    while at < ids.len() {
+        let id = ids[at].clone()
+        at = at + 1
+        if !done.insert(id.clone()) { continue }
+        let symbol = pictures.cast.get(id) ?? continue
+        for other in uses(symbol) { ids.push(other.clone()) }
+        out.push(symbol)
+    }
+    "<svg class=\"cast\" aria-hidden=\"true\" width=\"0\" height=\"0\"><defs>$out</defs></svg>\n"
+}
+
+/// Refuses a picture that no page uses.
+pub fn check_used(pictures: Pictures, used: Set<str>) fails { Broken } {
+    for name in pictures.drawings.keys_view() {
+        if !used.contains(name) { fail Broken { page: "docs/pictures/$name.svg", problem: "no page uses this picture" } }
+    }
+}
