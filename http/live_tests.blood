@@ -1,0 +1,71 @@
+/// The client for plug-ins, with a stub in place of the network.
+namespace extism.http
+
+const URL: str = "https://a.test/x"
+
+priv fn request(method: str) -> extism.HttpRequest {
+    extism.HttpRequest { url: URL.clone(), method: method.clone(), max_response_bytes: 100 }
+}
+
+/// What a plug-in gets for `request` if the server gives `reply`.
+priv fn answer(move reply: http.StubReply, request: extism.HttpRequest) -> Result<extism.HttpResponse, extism.HttpError> {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_default_reply(move reply)), FromClient } {
+        try extism.Http.send(request)
+    }
+}
+
+test "sends method, headers and body" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_default_reply(http.StubReply.Ok { status: 200 })) } {
+        provide { FromClient } {
+            for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "QUERY"] {
+                let r = request(method)
+                r.headers = [("X-One", "1")]
+                r.body = std.bytes.of_str("ok")
+                let _ = extism.Http.send(r)?
+            }
+        }
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 8 && sent[0].url == URL && http.method_name(sent[4].method) == "PATCH"
+        assert sent[2].headers.get("x-one") == .Some("1")
+    }
+}
+
+test "gives status, headers and body" {
+    let headers = http.ClientHeaders.new()
+    headers.set("X-One", "1")?
+    let got = answer(http.StubReply.Ok { status: 404, headers, body: std.bytes.of_str("no") }, request("GET"))
+    assert got is .Ok(r) && r.status == 404 && r.body == std.bytes.of_str("no")
+    assert got is .Ok(r) && r.headers.any({ h => std.text.ascii_lower_str(h.0) == "x-one" && h.1 == "1" })
+}
+
+test "does not follow a redirect" {
+    let headers = http.ClientHeaders.new()
+    headers.set("Location", "https://b.test/")?
+    assert answer(http.StubReply.Ok { status: 302, headers }, request("GET")) is .Ok(extism.HttpResponse { status: 302, .. })
+}
+
+test "gives the failures" {
+    let late = answer(http.StubReply.Err { kind: http.RequestError.Timeout { phase: http.TimeoutPhase.Header } }, request("GET"))
+    assert late == .Err(extism.HttpError.Timeout)
+    let closed = answer(http.StubReply.Err { kind: http.RequestError.Connect { detail: "refused" } }, request("GET"))
+    assert closed is .Err(extism.HttpError.Failed { message }) && message.contains(URL) && message.contains("refused")
+    let large = answer(http.StubReply.Ok { status: 200, body: std.bytes.of_str("0123456789".repeat(11)) }, request("GET"))
+    assert large == .Err(extism.HttpError.TooLarge { max_bytes: 100 })
+}
+
+test "refuses what is not HTTP" {
+    assert answer(http.StubReply.Ok { status: 200 }, request("BREW")) is .Err(extism.HttpError.BadRequest { .. })
+    let split = request("GET")
+    split.headers = [("X", "a\r\nY: b")]
+    assert answer(http.StubReply.Ok { status: 200 }, split) is .Err(extism.HttpError.BadRequest { .. })
+}
+
+test "uses the time that the plug-in has" {
+    assert time_limits(.None) == http.ClientTimeout.default()
+    // For the client, 0 is no limit.
+    assert time_limits(.Some(0)).total_ms == 1
+    let short = time_limits(.Some(50))
+    assert short.total_ms == 50 && short.connect_ms == 50 && short.headers_ms == 50
+    let long = time_limits(.Some(120_000))
+    assert long.total_ms == 120_000 && long.headers_ms == 120_000 && long.connect_ms == 10_000
+}

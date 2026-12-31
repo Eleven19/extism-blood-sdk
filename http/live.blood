@@ -1,0 +1,86 @@
+/// HTTP for Extism plug-ins, on the HTTP client of Blood.
+///
+/// A program turns it on with one word: `extism.http.Live` in place of `extism.Live`. The plug-in can then send
+/// requests to the hosts that its manifest allows.
+///
+/// The client does not follow redirects: the plug-in gets the answer 3xx. It uses TLS 1.3.
+namespace extism.http
+
+/// Everything that a program needs to run plug-ins with HTTPS to public addresses.
+///
+/// Blood's TLS is not audited. To use this bundle is to accept that. The alternative is [[Public]] with `tls.awslc`.
+pub bundle Live = { extism.Wasmtime, http.DnsLookup, tls.Unaudited, Public }
+
+/// As [[Live]], with clear `http://` and private addresses too, such as `localhost`.
+///
+/// `allowed_hosts` in the manifest still applies.
+pub bundle Unrestricted = { extism.Wasmtime, http.DnsLookup, tls.Unaudited, Any }
+
+/// The client of [[Live]], without a choice of TLS.
+pub layer Public: extism.Http
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+{
+    fn send(request: extism.HttpRequest) -> extism.HttpResponse fails { extism.HttpError } {
+        provide { http.ClientFetch(http.ClientFetchConfig.default()) } { send_with(request)? }
+    }
+}
+
+/// The client of [[Unrestricted]], without a choice of TLS.
+pub layer Any: extism.Http
+    needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
+{
+    fn send(request: extism.HttpRequest) -> extism.HttpResponse fails { extism.HttpError } {
+        provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } { send_with(request)? }
+    }
+}
+
+/// Uses the `http.Client` of the program, for example with retries, or a stub in a test.
+///
+/// A client that follows redirects can go to hosts that the manifest does not allow.
+pub layer FromClient: extism.Http needs { http.Client } {
+    fn send(request: extism.HttpRequest) -> extism.HttpResponse fails { extism.HttpError } { send_with(request)? }
+}
+
+priv fn send_with(request: extism.HttpRequest) -> extism.HttpResponse needs { http.Client } fails { extism.HttpError } {
+    let method = method_of(request.method)?
+    try {
+        let r = http.ClientRequest.new(method, request.url)
+        for (name, value) in request.headers { r = r.with_header(name, value)? }
+        if !request.body.is_empty() { r = r.with_bytes_body(request.body.clone()) }
+        r = r.with_timeout(time_limits(request.timeout_ms)).with_max_response_bytes(request.max_response_bytes)
+        let answer = http.Client.execute(r)?
+        let headers: Vec<(str, str)> = []
+        for h in answer.headers.entries() { headers.push((h.name.clone(), std.text.from_utf8_lossy(h.value))) }
+        extism.HttpResponse { status: answer.status, headers, body: answer.body }
+    } catch {
+        http.InvalidHeader.EmptyName => fail bad_request("a header has no name")
+        http.InvalidHeader.BadNameByte { name, .. } | http.InvalidHeader.BadValueByte { name, .. } => fail bad_request("the header $name is not correct")
+        http.InvalidHeader.EmptyBearerToken => fail bad_request("a token is empty")
+        http.ClientError.Request { kind: http.RequestError.Timeout { .. }, .. } => fail extism.HttpError.Timeout
+        http.ClientError.Request { url, kind, .. } => fail extism.HttpError.Failed { message: "$url: $kind" }
+        http.ClientError.Response { kind: http.ResponseError.BodyTooLarge { max, .. }, .. } => fail extism.HttpError.TooLarge { max_bytes: max }
+        http.ClientError.Response { url, kind, .. } => fail extism.HttpError.Failed { message: "$url: $kind" }
+    }
+}
+
+priv fn method_of(name: str) -> http.Method fails { extism.HttpError } {
+    for method in [http.Method.Get, .Head, .Post, .Put, .Patch, .Delete, .Options, .Query] {
+        if http.method_name(method) == name { return method }
+    }
+    fail bad_request("the method $name is not known")
+}
+
+priv fn bad_request(message: str) -> extism.HttpError { extism.HttpError.BadRequest { message: message.clone() } }
+
+/// The time that the plug-in still has, for each part of the request. Without a limit, the client uses its own.
+priv fn time_limits(timeout_ms: Option<u64>) -> http.ClientTimeout {
+    let limits = http.ClientTimeout.default()
+    if timeout_ms is .Some(left) {
+        // For the client, 0 is no limit.
+        let ms = std.num.max<u64>(left, 1)
+        limits = http.ClientTimeout {
+            connect_ms: std.num.min<u64>(limits.connect_ms, ms), headers_ms: ms, idle_ms: ms, total_ms: ms
+        }
+    }
+    limits
+}
