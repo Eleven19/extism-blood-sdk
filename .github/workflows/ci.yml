@@ -20,12 +20,17 @@ env:
   LIBEXTISM_VERSION: 1.42.0
   # The commit of Blood v0.0.28. The installer checks the SHA-256 of what it downloads.
   BLOOD_INSTALLER: c3b7430d145ebedb7248e0b92a86780d14c8c211
+  # Prevent Git Bash on Windows from rewriting URL paths such as `--base /extism-blood-sdk`.
+  MSYS_NO_PATHCONV: "1"
 
 jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +47,12 @@ jobs:
             extism_sha256: 1e442045b05ef4fe50bb99f9f1fd70808127688d9e548265638db2bd77b728f3
             libextism: aarch64-apple-darwin
             libextism_sha256: b9cd8deefe822da391fd39ceeb141cbc9f703eb13a0cb411562de25460479c3a
+          - name: Windows x86-64
+            os: windows-2025
+            extism: windows-amd64
+            extism_sha256: fe98b1c20e70202b4f438d3736e0daa3af2abfb644a06189242861a8517bb810
+            libextism: x86_64-pc-windows-msvc
+            libextism_sha256: e7f1fb30503451a2e2b3cdba3aae44e4d423ac48626edca667736b2cb3e23d24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +73,18 @@ jobs:
           echo "BLOOD_CC=$(brew --prefix "llvm@$LLVM")/bin/clang" >> "$GITHUB_ENV"
           echo "BLOOD_WASM_LD=$(brew --prefix "lld@$LLVM")/bin/wasm-ld" >> "$GITHUB_ENV"
 
+      - name: Check LLVM (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          if [ -d "/c/Program Files/LLVM/bin" ]; then
+            echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+            export PATH="/c/Program Files/LLVM/bin:$PATH"
+          fi
+          clang --version
+          wasm-ld --version
+
       - name: Install Blood
+        if: runner.os != 'Windows'
         run: |
           version=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood)
           curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_INSTALLER/tools/install/install.sh" \
@@ -70,38 +92,61 @@ jobs:
           sh "$RUNNER_TEMP/install-blood.sh" --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Install Blood (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path workspace.blood -Pattern 'toolchain:\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $script = Join-Path $env:RUNNER_TEMP "install-blood.ps1"
+          curl.exe -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/anomalyco/blood/$env:BLOOD_INSTALLER/tools/install/install.ps1" `
+            -o $script
+          $root = Join-Path $env:RUNNER_TEMP "blood"
+          & $script -Version $version -InstallRoot $root -NoPathUpdate
+          Join-Path $root "bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
       - name: Install the Extism CLI
         env:
           PLATFORM: ${{ matrix.extism }}
           SHA256: ${{ matrix.extism_sha256 }}
         run: |
-          archive="$RUNNER_TEMP/extism.tar.gz"
-          curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/cli/releases/download/v$EXTISM_CLI/extism-v$EXTISM_CLI-$PLATFORM.tar.gz" \
-            -o "$archive"
-          echo "$SHA256  $archive" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar xzf "$archive" -C "$RUNNER_TEMP/bin" extism
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          check_sha() { if command -v shasum >/dev/null; then shasum -a 256 -c -; else sha256sum -c -; fi; }
+          cd "$RUNNER_TEMP"
+          mkdir -p bin
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/cli/releases/download/v$EXTISM_CLI/extism-v$EXTISM_CLI-$PLATFORM.zip" \
+              -o extism.zip
+            echo "$SHA256  extism.zip" | check_sha
+            unzip -o extism.zip extism.exe -d bin
+          else
+            curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/cli/releases/download/v$EXTISM_CLI/extism-v$EXTISM_CLI-$PLATFORM.tar.gz" \
+              -o extism.tar.gz
+            echo "$SHA256  extism.tar.gz" | check_sha
+            tar xzf extism.tar.gz -C bin extism
+          fi
+          echo "$(pwd -W 2>/dev/null || pwd)/bin" >> "$GITHUB_PATH"
 
       - name: Install libextism
         env:
           PLATFORM: ${{ matrix.libextism }}
           SHA256: ${{ matrix.libextism_sha256 }}
         run: |
-          archive="$RUNNER_TEMP/libextism.tar.gz"
+          check_sha() { if command -v shasum >/dev/null; then shasum -a 256 -c -; else sha256sum -c -; fi; }
+          cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/extism/releases/download/v$LIBEXTISM_VERSION/libextism-$PLATFORM-v$LIBEXTISM_VERSION.tar.gz" \
-            -o "$archive"
-          echo "$SHA256  $archive" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/libextism"
-          tar xzf "$archive" -C "$RUNNER_TEMP/libextism"
-          echo "LIBEXTISM=$RUNNER_TEMP/libextism" >> "$GITHUB_ENV"
+            -o libextism.tar.gz
+          echo "$SHA256  libextism.tar.gz" | check_sha
+          mkdir -p libextism
+          tar xzf libextism.tar.gz -C libextism
+          echo "LIBEXTISM=$(pwd -W 2>/dev/null || pwd)/libextism" >> "$GITHUB_ENV"
 
       - run: scripts/kernel.sh --check
       - run: blood check
       - run: blood lint
       - run: blood test
-      - run: blood test --asan
-      - run: blood test --tsan
+      - if: runner.os != 'Windows'
+        run: blood test --asan
+      - if: runner.os != 'Windows'
+        run: blood test --tsan
         env:
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/tsan.supp
       - run: scripts/acceptance.sh
@@ -114,7 +159,9 @@ jobs:
         run: blood check && blood lint && blood test
 
       - name: Build the site
-        run: scripts/site.sh --out "$RUNNER_TEMP/site" --base "/${GITHUB_REPOSITORY#*/}"
+        run: |
+          tmp=$(cd "$RUNNER_TEMP" && (pwd -W 2>/dev/null || pwd))
+          scripts/site.sh --out "$tmp/site" --base "/${GITHUB_REPOSITORY#*/}"
 
       - name: Keep the site for the deployment
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main'

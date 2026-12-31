@@ -7,6 +7,11 @@
  * output, or "error" and the message. The plug-in can import `shout`, which returns its text in
  * capital letters.
  */
+#ifdef _WIN32
+#define _CRT_SECURE_NO_WARNINGS
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <extism.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +33,9 @@ static void shout(ExtismCurrentPlugin *plugin, const ExtismVal *inputs, ExtismSi
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  _setmode(_fileno(stdout), _O_BINARY);
+#endif
   if (argc < 4) {
     fprintf(stderr, "usage: %s MANIFEST INPUT FUNCTION...\n", argv[0]);
     return 2;
