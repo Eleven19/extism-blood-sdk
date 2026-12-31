@@ -134,3 +134,24 @@ test "runs two plug-ins at the same time" {
         }
     }
 }
+
+priv fn many(text: str) -> u64 needs { Wasmtime, Http, std.Log } fails { LoadError } {
+    let good: u64 = 0
+    for _ in 0..12 {
+        let p = Plugin.open(edge(), [])?
+        defer Plugin.close(move p)
+        if (p.call_text("echo", text) ?? "") == text { good = good + 1 }
+    }
+    good
+}
+
+test "opens and closes plug-ins in two tasks" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks } {
+        scope {
+            let one = fork { try many("one") }
+            let two = fork { try many("two") }
+            let counts = (one.join_ok(), two.join_ok())
+            assert counts == (Result.Ok(12), Result.Ok(12))
+        }
+    }
+}

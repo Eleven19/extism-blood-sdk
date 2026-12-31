@@ -9,8 +9,10 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) target=linux-x64 ;;
   *) echo "there is no archive for $(uname -s) $(uname -m)" >&2; exit 1 ;;
 esac
-[ -f dist/SHA256SUMS ] || scripts/repack_wasmtime.sh dist
-(cd dist && shasum -a 256 -c SHA256SUMS)
+version=$(sed -n 's/^version=//p' scripts/repack_wasmtime.sh)-$(sed -n 's/^revision=//p' scripts/repack_wasmtime.sh)
+archive=wasmtime-$version-$target.tar.gz
+grep -q " $archive\$" dist/SHA256SUMS 2>/dev/null && [ -f "dist/$archive" ] || scripts/repack_wasmtime.sh dist
+(cd dist && grep " $archive\$" SHA256SUMS | shasum -a 256 -c -)
 rm -rf core/vendor
 mkdir -p core/vendor
-tar xzf dist/wasmtime-*-"$target".tar.gz -C core/vendor
+tar xzf "dist/$archive" -C core/vendor

@@ -24,7 +24,7 @@ Wasmtime. The first build downloads Wasmtime.
 Get the plug-in:
 
 ```sh
-curl -LO https://github.com/extism/plugins/releases/latest/download/count_vowels.wasm
+curl -LO https://github.com/extism/plugins/releases/download/v1.1.1/count_vowels.wasm
 ```
 
 Then replace `main` in `main.blood`:

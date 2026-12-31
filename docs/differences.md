@@ -26,15 +26,24 @@ is with version 1.42.0 of Extism.
 | HTTP redirects | It follows them, and does not check the new host | It does not follow them. The plug-in gets the status |
 | TLS | 1.2 and 1.3 | 1.3 |
 | Private addresses | Allowed, if the host is allowed | Only with `extism.http.Unrestricted` |
+| Patterns in `allowed_hosts` | `*`, `?`, and sets such as `[12]`. Large and small letters are different | `*` and `?`. Large and small letters are the same |
+| HTTP method `TRACE`, and a user name in the URL | Allowed | Refused |
+| Headers `Host`, `Content-Length`, `Transfer-Encoding` | The plug-in can set them | They must fit the request, or the request fails. `Transfer-Encoding` always fails |
+| Size of a variable that is replaced | The old and the new value count for a moment | Only the new value counts |
 | Host functions | Rust functions, with user data | One closure for each call |
 | Log | The `tracing` crate | The service `std.Log` |
 
 ## The same
 
-These follow Extism, and a test compares them:
+A test compares these with Extism's own library, which uses the Rust SDK:
 
 - The input, the output, and the error message.
-- The config and the variables, and the rule that an empty value is no value.
-- The patterns in `allowed_hosts`, and the limit for the body of an answer.
-- The headers of an HTTP answer, which the plug-in gets only if the host permits it.
-- Fields in a manifest that nobody knows, which are an error.
+- The config and the variables from call to call, and what occurs without variables.
+- HTTP requests to an allowed server, an answer 404, a body that is too large, and a server that is not allowed.
+- A trap, a time limit, and a function that is not there.
+
+These also follow Extism:
+
+- An empty value in the config or in a variable is no value.
+- A plug-in gets the headers of an HTTP answer only if the host permits it.
+- A field in the manifest that nobody knows is an error.

@@ -9,7 +9,7 @@ you did not write:
 | Limit | If you do not set it | At the limit |
 | --- | --- | --- |
 | `with_timeout_ms` | No limit | `CallError.Timeout` |
-| `with_max_pages` | 4 GiB for each memory | The plug-in gets no more memory |
+| `with_max_pages` | No limit. A usual, 32-bit memory ends at 4 GiB | The plug-in gets no more memory |
 | `with_max_var_bytes` | 1 MiB | `CallError.VarsFull` |
 | `with_max_http_response_bytes` | 50 MiB | `CallError.Http` |
 | `with_allowed_host` | No host | `CallError.HttpNotAllowed` |
@@ -28,6 +28,8 @@ A host function also comes to its end first. See [Host functions](host-functions
 
 A page has 64 KiB, so 256 pages are 16 MiB. Extism has a memory of its own for input, output and variables that the plug-in
 reads. It has the same limit. If the input does not fit, the call fails with `Trap`.
+
+If a module starts with more memory than the limit, it loads, but each call fails with `Trap`.
 
 The limit is for each memory, and not for all together. It also applies to each table. The Rust SDK is different here, see
 [Differences](differences.md).

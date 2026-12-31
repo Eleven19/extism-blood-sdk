@@ -31,6 +31,9 @@ There are two packages because Blood's `http` package needs six capabilities. A 
 does not download it and does not grant them. The root of the workspace cannot be the package
 `extism`: Blood limits the grants of a workspace to the capabilities of its root package.
 
+The package `extism` needs one capability, `Fs`, to read the files of plug-ins. Blood gives a fetched package no access to
+files unless the user grants it, so the install command has `--caps Fs`.
+
 ## How a call works
 
 One small C file, `core/shim.c`, connects Blood and Wasmtime. Each plug-in has one worker thread.

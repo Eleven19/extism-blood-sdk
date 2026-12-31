@@ -30,7 +30,7 @@ Then write `extism.http.Live` in place of `extism.Live`:
 ```blood docs/programs/web.blood#main
 ```
 
-This program lets [`http.wasm`](https://github.com/extism/plugins/releases/latest/download/http.wasm), a plug-in that Extism
+This program lets [`http.wasm`](https://github.com/extism/plugins/releases/download/v1.1.1/http.wasm), a plug-in that Extism
 publishes, get a page.
 
 > Blood's TLS is new code, and nobody has audited it. If you use `extism.http.Live`, you accept that. If you cannot accept it,
@@ -56,6 +56,8 @@ the host that it checked. For all other hosts, the call fails with `HttpNotAllow
 - It uses TLS 1.3. A server that has only TLS 1.2 gives a failure.
 - It does not follow redirects. The plug-in gets the status 301 or 302 and can send a new request, which the SDK checks again.
 - A request gets the time that remains for the call. If the plug-in has no time limit, one request can take 60 seconds.
+- It writes `Host`, `Content-Length` and `Transfer-Encoding` itself. If a plug-in sends one of them with a value that does not fit
+  the request, the request fails.
 - An answer can have 50 MiB. [`with_max_http_response_bytes`](reference.md#manifestwith_max_http_response_bytes) changes that.
 
 A status such as 404 is an answer, not a failure.
@@ -76,20 +78,49 @@ A plug-in gets the status and the body. As in other Extism hosts, it does not ge
 ## Use a different TLS
 
 [`extism.http.Public`](reference.md#extismhttppublic) is the client of `Live` without a choice of TLS. With Blood's `tls.awslc`
-package, the same client uses AWS-LC, a C library that many products use:
+package, the same client uses AWS-LC, a C library that many products use. Your program then uses the packages of Blood itself,
+so it needs a different `package.blood`:
 
 ```blood
-provide { std.sys.Host, std.Log.Null, extism.Wasmtime, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, extism.http.Public } {
-    // ...
+Package {
+    name: "hello"
+    version: "0.1.0"
+    entry: "hello.main"
+    toolchain: "0.0.28"
+    deps: [
+        Dep { name: "extism", source: .Git { url: "https://github.com/Eleven19/extism-blood-sdk.git", tag: "v{version}", path: "core" }, caps: [.Fs], allow_ffi: true }
+        Dep { name: "extism.http", source: .Git { url: "https://github.com/Eleven19/extism-blood-sdk.git", tag: "v{version}", path: "http" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+        Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
 }
 ```
 
-The program needs the packages `http`, `tls` and `tls.awslc` for this.
+Run `blood pkg lock`, and write each layer in `main.blood`:
+
+```blood
+namespace hello
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Wasmtime, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, extism.http.Public } {
+        let manifest = extism.Manifest.file("http.wasm")?.with_allowed_host("example.com")
+        let plugin = extism.Plugin.open(move manifest, [])?
+        defer extism.Plugin.close(move plugin)
+        std.sys.Stdio.write_out(plugin.call_text("http_get", "{\"url\":\"https://example.com/\"}")?)?
+    }
+}
+```
 
 ## Use a client of your own
 
 If the program has an `http.Client`, for example with retries, [`extism.http.FromClient`](reference.md#extismhttpfromclient) lets the
-plug-ins use it. This function adds it around one call:
+plug-ins use it. The program needs the package `http`, so use the `package.blood` above, without `tls.awslc`. This function adds the
+client around one call:
 
 ```blood docs/snippets/clients.blood#page
 ```

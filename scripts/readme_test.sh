@@ -2,7 +2,8 @@
 # Follows README.md, docs/logging.md and docs/http.md as a new user, in an empty folder:
 #   1. runs the commands of the README, with this commit in place of the released version, and its program;
 #   2. adds the package of docs/logging.md, and compiles the program of that guide;
-#   3. adds HTTP, with the grants of docs/http.md, and compiles the program of that guide.
+#   3. adds HTTP, with the grants of docs/http.md, and compiles the program of that guide;
+#   4. compiles the program with AWS-LC of docs/http.md, with its package.blood.
 # A package that Blood fetches has fewer rights than a member of this workspace, so only this test shows a missing one.
 # It needs core/vendor, from scripts/vendor_wasmtime.sh.
 set -euo pipefail
@@ -74,3 +75,10 @@ add extism.http "$root/docs/http.md"
 { echo "namespace hello"; sed 1,2d "$root/docs/programs/web.blood"; } >main.blood
 blood check
 echo "ok: the program of docs/http.md"
+
+block "$root/docs/http.md" 'Dep { name: "tls.awslc"' |
+  sed "s/{version}/$version/; s|https://github.com/Eleven19/extism-blood-sdk.git|file://$work/release|" >package.blood
+block "$root/docs/http.md" "tls.awslc.Live" >main.blood
+blood pkg lock
+blood check
+echo "ok: the program with AWS-LC of docs/http.md"

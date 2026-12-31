@@ -318,8 +318,22 @@ static wasmtime_error_t *link_function(plugin *p, host_fn *f) {
 
 // --- One life of the plug-in ---
 
+// The kernel can give the memory of a closed plug-in to a new one. On Linux, Wasmtime uses system
+// calls that ThreadSanitizer does not see, so these lines tell it that the old use came first.
+#if defined(__SANITIZE_THREAD__) || (defined(__has_feature) && __has_feature(thread_sanitizer))
+void __tsan_acquire(void *addr);
+void __tsan_release(void *addr);
+static char reused;
+#define MEMORY_ENDS() __tsan_release(&reused)
+#define MEMORY_BEGINS() __tsan_acquire(&reused)
+#else
+#define MEMORY_ENDS() ((void)0)
+#define MEMORY_BEGINS() ((void)0)
+#endif
+
 static void end_life(plugin *p) {
   if (p->linker) wasmtime_linker_delete(p->linker);
+  MEMORY_ENDS();
   if (p->store) wasmtime_store_delete(p->store);
   p->linker = NULL;
   p->store = NULL;
@@ -359,6 +373,7 @@ static bool begin_life(plugin *p) {
     return false;
   }
   p->memory = item.of.memory;
+  MEMORY_BEGINS();
   return true;
 }
 

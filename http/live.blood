@@ -20,8 +20,11 @@ pub bundle Unrestricted = { extism.Wasmtime, http.DnsLookup, tls.Unaudited, Any 
 pub layer Public: extism.Http
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
 {
+    let roots: std.sync.Shared<std.sync.Mutex<Option<std.sys.RootSource>>> = no_roots()
+    defer drop_roots(move roots)
+
     fn send(request: extism.HttpRequest) -> extism.HttpResponse fails { extism.HttpError } {
-        provide { http.ClientFetch(http.ClientFetchConfig.default()) } { send_with(request)? }
+        provide { KeptRoots(roots), http.ClientFetch(http.ClientFetchConfig.default()) } { send_with(request)? }
     }
 }
 
@@ -29,8 +32,33 @@ pub layer Public: extism.Http
 pub layer Any: extism.Http
     needs { std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls }
 {
+    let roots: std.sync.Shared<std.sync.Mutex<Option<std.sys.RootSource>>> = no_roots()
+    defer drop_roots(move roots)
+
     fn send(request: extism.HttpRequest) -> extism.HttpResponse fails { extism.HttpError } {
-        provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } { send_with(request)? }
+        provide { KeptRoots(roots), http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } { send_with(request)? }
+    }
+}
+
+priv fn no_roots() -> std.sync.Shared<std.sync.Mutex<Option<std.sys.RootSource>>> {
+    std.sync.Shared.new_mutex<Option<std.sys.RootSource>>(.None)
+}
+
+priv fn drop_roots(move roots: std.sync.Shared<std.sync.Mutex<Option<std.sys.RootSource>>>) {
+    std.sync.Shared.release_mutex<Option<std.sys.RootSource>>(move roots)
+}
+
+/// Reads the certificates of the system one time only. That takes about 100 ms, and it would count for each request.
+priv layer KeptRoots(kept: std.sync.Shared<std.sync.Mutex<Option<std.sys.RootSource>>>): std.sys.TlsRoots
+    needs { std.sys.TlsRoots }
+{
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } {
+        let known = std.sync.Shared.with_mutex<Option<std.sys.RootSource>, Option<std.sys.RootSource>>(kept,
+            |mut k: Option<std.sys.RootSource>| -> Option<std.sys.RootSource> { k.clone() })
+        if known is .Some(roots) { return roots }
+        let fresh = std.sys.TlsRoots.system_roots()?
+        std.sync.Shared.with_mutex<Option<std.sys.RootSource>, ()>(kept, |mut k: Option<std.sys.RootSource>| { k = .Some(fresh.clone()) })
+        fresh
     }
 }
 
@@ -43,9 +71,10 @@ pub layer FromClient: extism.Http needs { http.Client } {
 
 priv fn send_with(request: extism.HttpRequest) -> extism.HttpResponse needs { http.Client } fails { extism.HttpError } {
     let method = method_of(request.method)?
+    let headers = headers_of(request)?
     try {
         let r = http.ClientRequest.new(method, request.url)
-        for (name, value) in request.headers { r = r.with_header(name, value)? }
+        for (name, value) in headers { r = r.with_header(name, value)? }
         if !request.body.is_empty() { r = r.with_bytes_body(request.body.clone()) }
         r = r.with_timeout(time_limits(request.timeout_ms)).with_max_response_bytes(request.max_response_bytes)
         let answer = http.Client.execute(r)?
@@ -68,6 +97,35 @@ priv fn method_of(name: str) -> http.Method fails { extism.HttpError } {
         if http.method_name(method) == name { return method }
     }
     fail bad_request("the method $name is not known")
+}
+
+/// The headers of the request, without those that the client writes.
+///
+/// A plug-in can send them, but they must say what the client writes: a different `Host` would go to a
+/// site that the manifest does not allow.
+priv fn headers_of(request: extism.HttpRequest) -> Vec<(str, str)> fails { extism.HttpError } {
+    let kept: Vec<(str, str)> = []
+    for (name, value) in request.headers {
+        let written = match std.text.ascii_lower_str(name) {
+            "host" => authority(request.url)
+            "content-length" => "${request.body.len()}"
+            _ => {
+                if !http.is_valid_request_header(name, value) { fail bad_request("the header $name is not correct") }
+                kept.push((name.clone(), value.clone()))
+                continue
+            }
+        }
+        if std.text.ascii_lower_str(value) != written { fail bad_request("the header $name does not fit the request") }
+    }
+    kept
+}
+
+/// The host and the port in `url`, which is in its normal form.
+priv fn authority(url: str) -> str {
+    let start = (url.find("://") ?? return "") + 3
+    let end = url.len()
+    for mark in ["/", "?", "#"] { end = std.num.min<u64>(end, url.find_from(mark, start) ?? end) }
+    url[start..end].clone()
 }
 
 priv fn bad_request(message: str) -> extism.HttpError { extism.HttpError.BadRequest { message: message.clone() } }

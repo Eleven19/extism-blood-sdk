@@ -21,7 +21,7 @@ You need Blood 0.0.28, and `clang` from LLVM 22. The SDK works on Linux x86-64 a
 blood new hello
 cd hello
 blood pkg add github:Eleven19/extism-blood-sdk@v0.1.0 --path core --name extism --caps Fs --allow-ffi
-curl -LO https://github.com/extism/plugins/releases/latest/download/count_vowels.wasm
+curl -LO https://github.com/extism/plugins/releases/download/v1.1.1/count_vowels.wasm
 ```
 
 Replace the text of `main.blood`:

@@ -69,3 +69,52 @@ test "uses the time that the plug-in has" {
     let long = time_limits(.Some(120_000))
     assert long.total_ms == 120_000 && long.headers_ms == 120_000 && long.connect_ms == 10_000
 }
+
+/// What goes to the server at `url` with a header of the plug-in, and the body `ok`.
+priv fn sent_with(url: str, name: str, value: str) -> Result<bool, extism.HttpError> {
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_default_reply(http.StubReply.Ok { status: 200 })) } {
+        provide { FromClient } {
+            let r = request("POST")
+            r.url = url.clone()
+            r.body = std.bytes.of_str("ok")
+            r.headers = [(name.clone(), value.clone()), ("X-One", "1")]
+            let _ = extism.Http.send(r) catch { e => return .Err(e) }
+        }
+        let headers = http.ClientStubCtrl.requests()[0].headers
+        assert headers.get("x-one") == .Some("1")
+        .Ok(headers.contains(name))
+    }
+}
+
+test "the client writes Host and Content-Length" {
+    assert sent_with("https://a.test/x", "host", "a.test") == .Ok(false)
+    assert sent_with("https://a.test:8443/x", "Host", "A.test:8443") == .Ok(false)
+    assert sent_with("https://a.test/x", "Content-Length", "2") == .Ok(false)
+}
+
+test "refuses a header that does not fit the request" {
+    for (name, value) in [("Host", "b.test"), ("Host", "a.test:1"), ("content-length", "3"), ("Transfer-Encoding", "chunked")] {
+        assert sent_with("https://a.test/x", name, value) is .Err(extism.HttpError.BadRequest { message }) && message.contains(name)
+    }
+}
+
+/// Counts how many times the client reads the certificates of the system.
+priv layer CountedRoots(count: std.sync.Shared<std.sync.Mutex<u64>>): std.sys.TlsRoots needs { std.sys.TlsRoots } {
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<u64, ()>(count, |mut n: u64| { n = n + 1 })
+        std.sys.TlsRoots.system_roots()?
+    }
+}
+
+test "reads the certificates one time for many requests" {
+    let count = std.sync.Shared.new_mutex<u64>(0)
+    defer std.sync.Shared.release_mutex<u64>(move count)
+    provide { std.sys.Host, CountedRoots(count), http.DnsLookup, tls.Unaudited, Public } {
+        for _ in 0..3 {
+            let r = request("GET")
+            r.url = "https://127.0.0.1/"
+            assert (try extism.Http.send(r)) is .Err(extism.HttpError.Failed { .. })
+        }
+    }
+    assert std.sync.Shared.with_mutex<u64, u64>(count, |mut n: u64| -> u64 { n }) == 1
+}
