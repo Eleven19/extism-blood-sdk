@@ -1,0 +1,29 @@
+namespace market.api
+
+test "writes the JSON that other languages can read" {
+    let offer = Offer { id: "a", title: "b", cents: 5, unit: "day" }
+    assert std.json.encode(offer) == r#"{"id":"a","title":"b","cents":5,"unit":"day","stock":null,"needs":[]}"#
+    assert std.json.encode(Paid.Ok { receipt: "r" }) == r#"{"Ok":{"receipt":"r"}}"#
+    assert std.json.encode(Paid.Unavailable) == "\"Unavailable\""
+}
+
+test "accepts missing optional fields and unknown fields" {
+    let offer = std.json.decode<Offer>(r#"{"id":"a","title":"b","cents":5,"unit":"day","new":true}"#)?
+    assert offer.stock == Option<u64>.None
+    assert offer.needs.is_empty()
+    let order = std.json.decode<Order>(r#"{"offer":"a","count":1,"customer":"Ada"}"#)?
+    assert order.fields.len() == 0
+}
+
+test "refuses an answer that it does not know" {
+    let paid: Result<Paid, std.json.Bad> = try std.json.decode<Paid>(r#"{"Later":{"x":1}}"#)
+    assert paid.is_err()
+}
+
+priv fn has(functions: [str], name: str) -> bool { functions.any({ f => f == name }) }
+
+test "names the functions of each kind of plug-in" {
+    assert has(RENTAL, "register") && has(RENTAL, "book")
+    assert has(INVENTORY, "register") && has(INVENTORY, "take")
+    assert has(PAYMENT, "register") && has(PAYMENT, "pay")
+}

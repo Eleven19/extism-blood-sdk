@@ -1,0 +1,167 @@
+/// The contract of the marketplace: what the host and the plug-ins say to each other.
+///
+/// Each function takes one of these types as JSON and returns another one. An enum without fields is a text, such as
+/// `"None"`. An enum with fields is an object, such as `{"Ok":{"receipt":"visa-1"}}`.
+namespace market.api
+
+/// The version of this contract. A new optional field or function keeps the number, and all other changes need a new one.
+pub const VERSION: u32 = 1
+
+/// The functions that a rental plug-in must export. It can also have `terms`, which takes the id of an offer and returns text.
+pub const RENTAL: [str; 3] = ["register", "offers", "book"]
+
+/// The functions that the inventory plug-in must export.
+pub const INVENTORY: [str; 5] = ["register", "stock", "take", "release", "left"]
+
+/// The functions that a payment plug-in must export.
+pub const PAYMENT: [str; 4] = ["register", "method", "pay", "refund"]
+
+/// What a plug-in says about itself. All plug-ins return it from `register`.
+@derive(std.Json, Eq, Show)
+pub struct Registration {
+    /// The version of the contract that the plug-in uses.
+    pub api: u32
+    /// A short name that no other plug-in has. It can have `a-z`, `0-9` and `-`.
+    pub id: str
+    /// The name for people.
+    pub title: str
+}
+
+/// A field that the customer must give.
+@derive(std.Json, Eq, Show)
+pub struct Need {
+    pub name: str
+    /// A value that the plug-in accepts.
+    pub example: str
+}
+
+// --- Rental plug-ins ---
+
+/// Something that a customer can rent. `offers` returns a list of them.
+@derive(std.Json, Eq, Show)
+pub struct Offer {
+    /// The name in the plug-in. It obeys the same rules as the id of a plug-in.
+    pub id: str
+    pub title: str
+    /// The price of one unit of time.
+    pub cents: u64
+    /// The unit of time, such as `day`.
+    pub unit: str
+    /// How many the plug-in has. Without it there is no limit, and the plug-in does not hold a unit.
+    pub stock: Option<u64> = .None
+    /// The fields that `book` needs.
+    pub needs: Vec<Need> = []
+}
+
+/// What a customer wants. It is the input of `book`.
+@derive(std.Json, Eq, Show)
+pub struct Order {
+    /// The id of an offer.
+    pub offer: str
+    /// How many units of time.
+    pub count: u64
+    pub customer: str
+    /// The values for the needs of the offer.
+    pub fields: Map<str, str> = Map.new<str, str>()
+}
+
+/// A booking that is ready.
+@derive(std.Json, Eq, Show)
+pub struct Booking {
+    /// What the customer gets, for people.
+    pub text: str
+    /// The receipt that `charge` gave.
+    pub receipt: str
+}
+
+/// The answer of `book`.
+@derive(std.Json, Eq, Show)
+pub enum Booked {
+    Done { booking: Booking }
+    /// The plug-in works, but this order is not possible.
+    Refused { reason: str }
+}
+
+// --- What a rental plug-in can ask of the host ---
+
+/// The input of `hold`: keep one unit of the offer for this booking.
+@derive(std.Json, Eq, Show)
+pub struct Hold { pub offer: str }
+
+/// The answer of `hold` and `take`.
+@derive(Copy, std.Json, Eq, Show)
+pub enum Held {
+    Ok
+    /// No unit is free.
+    None
+    /// The inventory does not work.
+    Unavailable
+}
+
+/// The input of `charge`: take this money from the customer. The host adds who pays, and how.
+@derive(std.Json, Eq, Show)
+pub struct Charge {
+    pub cents: u64
+    /// What the customer pays for.
+    pub what: str
+}
+
+/// The answer of `charge` and `pay`.
+@derive(std.Json, Eq, Show)
+pub enum Paid {
+    Ok { receipt: str }
+    /// The payment plug-in works, but it does not accept this payment.
+    Declined { reason: str }
+    /// The payment plug-in does not work.
+    Unavailable
+}
+
+// --- The inventory plug-in ---
+
+/// The input of `stock`: there are `units` of `item` in total.
+@derive(std.Json, Eq, Show)
+pub struct Stock { pub item: str, pub units: u64 }
+
+/// The input of `take`: keep one unit of `item` for the booking `key`. It returns [[Held]].
+///
+/// The same key keeps one unit, also if the host asks again.
+@derive(std.Json, Eq, Show)
+pub struct Take { pub key: str, pub item: str }
+
+/// The input of `release`: the booking `key` does not need its unit now.
+@derive(std.Json, Eq, Show)
+pub struct Release { pub key: str }
+
+/// The answer of `release`: how many units are free again. It is 0 if the key had none.
+@derive(Copy, std.Json, Eq, Show)
+pub struct Released { pub units: u64 }
+
+// --- Payment plug-ins ---
+
+/// What a customer must give to pay with this plug-in. It is the answer of `method`.
+@derive(std.Json, Eq, Show)
+pub struct Method { pub needs: Vec<Need> = [] }
+
+/// The input of `pay`. It returns [[Paid]].
+///
+/// The same key pays one time and gives the same receipt, also if the host asks again.
+@derive(std.Json, Eq, Show)
+pub struct Payment {
+    /// The key of the booking.
+    pub key: str
+    /// The id of the rental plug-in.
+    pub seller: str
+    pub customer: str
+    pub cents: u64
+    pub what: str
+    /// The values for the needs of the plug-in.
+    pub fields: Map<str, str> = Map.new<str, str>()
+}
+
+/// The input of `refund`: give the money of the booking `key` back.
+@derive(std.Json, Eq, Show)
+pub struct Refund { pub key: str }
+
+/// The answer of `refund`: how much money went back. It is 0 if there was no payment, or if it went back before.
+@derive(Copy, std.Json, Eq, Show)
+pub struct Refunded { pub cents: u64 }

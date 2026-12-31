@@ -1,0 +1,5 @@
+/// The contract of the marketplace: what the host and the plug-ins say to each other.
+Package {
+    name: "market.api"
+    caps: []
+}
