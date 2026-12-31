@@ -1,0 +1,147 @@
+namespace market.host
+
+const REGISTER: str = r#"{"api":1,"id":"boats","title":"Boats"}"#
+const OFFERS: str = r#"[{"id":"a","title":"A","cents":100,"unit":"day","stock":2},{"id":"b","title":"B","cents":100,"unit":"day"}]"#
+
+bundle Plugins = { extism.Live, std.Log.Null }
+
+priv fn manifest(functions: [market.fixtures.Fake]) -> extism.Manifest {
+    extism.Manifest.new(std.bytes.of_str(market.fixtures.module(functions)))
+}
+
+priv fn rental(register: str, offers: str) -> extism.Manifest {
+    manifest([market.fixtures.says("register", register), market.fixtures.says("offers", offers), market.fixtures.says("book", "")])
+}
+
+/// Why the rental plug-in is not used, or an empty text.
+priv fn refused(move m: extism.Manifest) -> Option<NotUsed> needs { extism.Wasmtime, extism.Http, std.Log } {
+    match move (try Rental.open(move m)) {
+        .Ok(opened) => {
+            Rental.close(move opened)
+            .None
+        }
+        .Err(e) => .Some(e)
+    }
+}
+
+priv fn stockroom() -> Stockroom needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed } {
+    Stockroom.open(manifest([
+        market.fixtures.says("register", r#"{"api":1,"id":"inventory","title":"Inventory"}"#)
+        market.fixtures.says("stock", ""), market.fixtures.says("take", "\"Ok\"")
+        market.fixtures.says("release", r#"{"units":1}"#), market.fixtures.says("left", "[]")
+    ]))?
+}
+
+test "opens a rental plug-in" {
+    provide { Plugins } {
+        let boats = Rental.open(rental(REGISTER, OFFERS))?
+        defer Rental.close(move boats)
+        assert boats.about == market.api.Registration { api: 1, id: "boats", title: "Boats" }
+        assert boats.offers.len() == 2
+        assert boats.offers[0].stock == Option.Some(2)
+    }
+}
+
+test "refuses a module that does not obey the contract" {
+    provide { Plugins } {
+        assert refused(extism.Manifest.new(std.bytes.of_str("not Wasm"))) is .Some(.NotLoaded { .. })
+        let no_book = manifest([market.fixtures.says("register", REGISTER), market.fixtures.says("offers", OFFERS)])
+        assert refused(move no_book) == Option.Some(NotUsed.NoFunction { name: "book" })
+        assert refused(manifest([])) == Option.Some(NotUsed.NoFunction { name: "register" })
+        assert refused(rental(r#"{"api":2,"id":"boats","title":"Boats"}"#, OFFERS)) == Option.Some(NotUsed.Version { api: 2 })
+        assert refused(rental("x", OFFERS)) is .Some(.Defective { .. })
+        assert refused(rental(REGISTER, "{}")) is .Some(.Defective { .. })
+        for id in ["", "A b", "a/b", "a\u{1b}", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
+            let about = std.json.encode(market.api.Registration { api: 1, id: id.clone(), title: "Boats" })
+            assert refused(rental(about, OFFERS)) == Option.Some(NotUsed.BadId { id: id.clone() })
+        }
+    }
+}
+
+/// Whether an offer with this problem is refused.
+priv fn bad_offer(offer: market.api.Offer) -> bool needs { extism.Wasmtime, extism.Http, std.Log } {
+    let offers: Vec<market.api.Offer> = [offer.clone()]
+    refused(rental(REGISTER, std.json.encode(offers))) is .Some(.BadOffer { .. })
+}
+
+test "refuses an offer that is not possible" {
+    let good = market.api.Offer { id: "a", title: "A", cents: 100, unit: "day" }
+    provide { Plugins } {
+        assert !bad_offer(good)
+        assert bad_offer(market.api.Offer { id: "a/b", ..good.clone() })
+        assert bad_offer(market.api.Offer { title: "", ..good.clone() })
+        assert bad_offer(market.api.Offer { unit: "", ..good.clone() })
+        assert bad_offer(market.api.Offer { cents: 0, ..good.clone() })
+        assert !bad_offer(market.api.Offer { cents: 100_000_000, ..good.clone() })
+        assert bad_offer(market.api.Offer { cents: 100_000_001, ..good.clone() })
+        let both: Vec<market.api.Offer> = [good.clone(), good.clone()]
+        let two = refused(rental(REGISTER, std.json.encode(both)))
+        assert two == Option.Some(NotUsed.BadOffer { offer: "a", problem: "is there two times" })
+    }
+}
+
+priv fn payment(register: market.fixtures.Fake, calls: [(str, str)]) -> extism.Manifest {
+    manifest([
+        register.clone(), market.fixtures.says("method", r#"{"needs":[{"name":"number","example":"42"}]}"#)
+        market.fixtures.Fake { name: "pay", calls: calls.to_vec() }, market.fixtures.says("refund", "")
+    ])
+}
+
+test "gives the functions of the marketplace only to rental plug-ins" {
+    provide { Plugins } {
+        let calls = [("charge", "{}")]
+        let paid = manifest([
+            market.fixtures.says("register", REGISTER), market.fixtures.says("offers", OFFERS)
+            market.fixtures.Fake { name: "book", calls: [("hold", "{}"), ("charge", "{}")] }
+        ])
+        assert refused(move paid).is_none()
+        match move (try Method.open(payment(market.fixtures.says("register", REGISTER), calls))) {
+            .Ok(opened) => {
+                Method.close(move opened)
+                assert false
+            }
+            .Err(e) => assert e is NotUsed.NotLoaded { .. }
+        }
+        let visa = Method.open(payment(market.fixtures.says("register", REGISTER), []))?
+        defer Method.close(move visa)
+        assert visa.needs[0].name == "number"
+    }
+}
+
+test "stops a plug-in that has no end" {
+    provide { Plugins } {
+        let register = market.fixtures.Fake { name: "register", end: .Spins }
+        match move (try Method.open(payment(register, []))) {
+            .Ok(opened) => {
+                Method.close(move opened)
+                assert false
+            }
+            .Err(e) => assert e == NotUsed.Defective { message: "`register` needs more than 1000 ms" }
+        }
+    }
+}
+
+test "the second plug-in with the same id is not used" {
+    provide { Plugins } {
+        let stock = stockroom()?
+        defer Stockroom.close(move stock)
+        let rentals = Rentals.new()
+        defer Rentals.close(move rentals)
+        rentals.add(mut stock, rental(REGISTER, OFFERS))?
+        let second: Result<(), NotUsed> = try rentals.add(mut stock, rental(REGISTER, OFFERS))
+        assert second == Result.Err(NotUsed.SameId { id: "boats" })
+        assert rentals.all.len() == 1
+        let methods = Methods.new()
+        defer Methods.close(move methods)
+        methods.add(payment(market.fixtures.says("register", REGISTER), []))?
+        let same: Result<(), NotUsed> = try methods.add(payment(market.fixtures.says("register", REGISTER), []))
+        assert same == Result.Err(NotUsed.SameId { id: "boats" })
+    }
+}
+
+test "explains why a plug-in is not used" {
+    assert "${NotUsed.Version { api: 2 }}" == "it uses version 2 of the contract, and this marketplace accepts 1"
+    assert "${NotUsed.NoFunction { name: "book" }}" == "it has no function `book`"
+    assert "${NotUsed.SameId { id: "visa" }}" == "there is already a plug-in with the id `visa`"
+    assert "${NotUsed.BadOffer { offer: "a", problem: "has no title" }}" == "its offer `a` has no title"
+}

@@ -1,0 +1,10 @@
+/// The host of the marketplace: it loads the plug-ins, checks them, and connects them.
+Package {
+    name: "market.host"
+    caps: [.Fs]
+    deps: [
+        Dep { name: "market.api", caps: [] }
+        Dep { name: "extism", caps: [.Fs], allow_ffi: true }
+    ]
+    test_deps: [Dep { name: "market.fixtures", caps: [] }]
+}

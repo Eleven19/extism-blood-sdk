@@ -1,0 +1,239 @@
+/// Opens the plug-ins, and checks what each one says about itself.
+///
+/// The inventory, the rental plug-ins and the payment plug-ins are three separate values. During a booking, one of each
+/// changes at the same time, and Blood does not permit that for three parts of one struct.
+namespace market.host
+
+/// The time limit of a rental plug-in. It includes the other plug-ins that it uses, so it is larger than their limits together.
+const RENTAL_MS: u64 = 5000
+
+/// The time limit of the inventory and of a payment plug-in.
+const SERVICE_MS: u64 = 1000
+
+/// The memory limit of each plug-in, in pages of 64 KiB.
+const PAGES: u32 = 256
+
+const MAX_CENTS: u64 = 100_000_000
+
+/// A plug-in that rents something.
+pub linear struct Rental {
+    pub about: market.api.Registration
+    pub offers: Vec<market.api.Offer>
+    priv plugin: extism.Plugin
+}
+
+/// A way to pay.
+pub linear struct Method {
+    pub about: market.api.Registration
+    /// What the customer must give.
+    pub needs: Vec<market.api.Need>
+    priv plugin: extism.Plugin
+}
+
+/// The inventory that all rental plug-ins share.
+pub linear struct Stockroom {
+    pub about: market.api.Registration
+    priv plugin: extism.Plugin
+}
+
+/// Opens a rental plug-in. Only this kind can call `hold` and `charge`.
+pub fn Rental.open(move manifest: extism.Manifest) -> Rental
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let plugin = load(move manifest, RENTAL_MS, [extism.HostFn.block("hold"), extism.HostFn.block("charge")])?
+    match try read_rental(mut plugin) {
+        .Ok((about, offers)) => Rental { about, offers, plugin: move plugin }
+        .Err(e) => {
+            extism.Plugin.close(move plugin)
+            fail e
+        }
+    }
+}
+
+/// Opens a payment plug-in.
+pub fn Method.open(move manifest: extism.Manifest) -> Method
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let plugin = load(move manifest, SERVICE_MS, [])?
+    match try read_method(mut plugin) {
+        .Ok((about, method)) => Method { about, needs: method.needs, plugin: move plugin }
+        .Err(e) => {
+            extism.Plugin.close(move plugin)
+            fail e
+        }
+    }
+}
+
+/// Opens the inventory plug-in.
+pub fn Stockroom.open(move manifest: extism.Manifest) -> Stockroom
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let plugin = load(move manifest, SERVICE_MS, [])?
+    match try register(mut plugin, market.api.INVENTORY) {
+        .Ok(about) => Stockroom { about, plugin: move plugin }
+        .Err(e) => {
+            extism.Plugin.close(move plugin)
+            fail e
+        }
+    }
+}
+
+pub fn Rental.close(move rental: Rental) needs { extism.Wasmtime } {
+    let Rental { plugin, .. } = move rental
+    extism.Plugin.close(move plugin)
+}
+
+pub fn Method.close(move method: Method) needs { extism.Wasmtime } {
+    let Method { plugin, .. } = move method
+    extism.Plugin.close(move plugin)
+}
+
+pub fn Stockroom.close(move stockroom: Stockroom) needs { extism.Wasmtime } {
+    let Stockroom { plugin, .. } = move stockroom
+    extism.Plugin.close(move plugin)
+}
+
+/// The rental plug-ins of the marketplace. They have different ids.
+pub linear struct Rentals { pub all: Vec<Rental> }
+
+/// The ways to pay. They have different ids.
+pub linear struct Methods { pub all: Vec<Method> }
+
+pub fn Rentals.new() -> Rentals { Rentals { all: Vec.new_linear<Rental>() } }
+
+pub fn Methods.new() -> Methods { Methods { all: Vec.new_linear<Method>() } }
+
+pub fn Rentals.close(move rentals: Rentals) needs { extism.Wasmtime } {
+    let Rentals { all } = move rentals
+    Vec.drain_with(move all) { move rental => Rental.close(move rental) }
+}
+
+pub fn Methods.close(move methods: Methods) needs { extism.Wasmtime } {
+    let Methods { all } = move methods
+    Vec.drain_with(move all) { move method => Method.close(move method) }
+}
+
+/// Opens a rental plug-in, and gives its stock to the inventory.
+pub fn Rentals.add(mut rentals: Rentals, mut stockroom: Stockroom, move manifest: extism.Manifest)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let rental = Rental.open(move manifest)?
+    let id = rental.about.id.clone()
+    let problem: Option<NotUsed> = if rentals.all.view_linear().any({ other => other.about.id == id }) {
+        .Some(.SameId { id })
+    } else {
+        (try add_stock(mut stockroom, rental)).err()
+    }
+    if problem is .Some(e) {
+        Rental.close(move rental)
+        fail e.clone()
+    }
+    rentals.all.push_linear(move rental)
+}
+
+/// Opens a payment plug-in.
+pub fn Methods.add(mut methods: Methods, move manifest: extism.Manifest)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let method = Method.open(move manifest)?
+    let id = method.about.id.clone()
+    if methods.all.view_linear().any({ other => other.about.id == id }) {
+        Method.close(move method)
+        fail NotUsed.SameId { id }
+    }
+    methods.all.push_linear(move method)
+}
+
+/// The name of an offer in the inventory. The host adds the id of the plug-in, so two plug-ins cannot mix their units.
+priv fn item(rental: str, offer: str) -> str { "$rental/$offer" }
+
+priv fn add_stock(mut stockroom: Stockroom, rental: Rental)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    for offer in rental.offers {
+        let units = offer.stock ?? continue
+        let input = market.api.Stock { item: item(rental.about.id, offer.id), units }
+        let _ = stockroom.plugin.call_text("stock", std.json.encode(input)) catch {
+            e => fail NotUsed.Defective { message: "the inventory does not accept its stock: ${problem_of("stock", e)}" }
+        }
+    }
+}
+
+/// Opens the module with the limits of the marketplace. A plug-in cannot send HTTP requests, also if the manifest permits it.
+priv fn load(move manifest: extism.Manifest, timeout_ms: u64, move functions: Vec<extism.HostFn>) -> extism.Plugin
+    needs { extism.Wasmtime } fails { NotUsed }
+{
+    manifest.timeout_ms = .Some(timeout_ms)
+    manifest.max_pages = .Some(PAGES)
+    manifest.allowed_hosts = []
+    extism.Plugin.open(move manifest, move functions) catch {
+        extism.LoadError.Invalid { message } => fail NotUsed.NotLoaded { message }
+        e => fail NotUsed.NotLoaded { message: "$e" }
+    }
+}
+
+priv fn read_rental(mut plugin: extism.Plugin) -> (market.api.Registration, Vec<market.api.Offer>)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let about = register(mut plugin, market.api.RENTAL)?
+    let offers: Vec<market.api.Offer> = ask(mut plugin, "offers")?
+    for i in 0..offers.len() {
+        let offer = offers[i]
+        let problem = if !is_id(offer.id) {
+            "has an id that is not 1 to 40 characters from a-z, 0-9 and -"
+        } else if offers[0..i].any({ other => other.id == offer.id }) {
+            "is there two times"
+        } else if offer.title.is_empty() {
+            "has no title"
+        } else if offer.unit.is_empty() {
+            "has no unit"
+        } else if offer.cents == 0 || offer.cents > MAX_CENTS {
+            "has a price that is not possible"
+        } else {
+            ""
+        }
+        if !problem.is_empty() { fail NotUsed.BadOffer { offer: offer.id.clone(), problem } }
+    }
+    (about, offers)
+}
+
+priv fn read_method(mut plugin: extism.Plugin) -> (market.api.Registration, market.api.Method)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let about = register(mut plugin, market.api.PAYMENT)?
+    let method: market.api.Method = ask(mut plugin, "method")?
+    (about, method)
+}
+
+/// Calls `register`, and checks the version, the functions and the id.
+///
+/// The version is first, because a plug-in for another version can have other functions.
+priv fn register(mut plugin: extism.Plugin, functions: [str]) -> market.api.Registration
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let about: market.api.Registration = ask(mut plugin, "register")?
+    if about.api != market.api.VERSION { fail NotUsed.Version { api: about.api } }
+    for name in functions {
+        if !plugin.has(name) { fail NotUsed.NoFunction { name: name.clone() } }
+    }
+    if !is_id(about.id) { fail NotUsed.BadId { id: about.id.clone() } }
+    about
+}
+
+priv fn is_id(text: str) -> bool {
+    text.len() >= 1 && text.len() <= 40
+        && std.bytes.of_str(text).all({ b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' })
+}
+
+/// Calls a function without input.
+priv fn ask<T: std.Json>(mut plugin: extism.Plugin, name: str) -> T
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed }
+{
+    let output = plugin.call_text(name, "") catch {
+        extism.CallError.NoFunction { .. } => fail NotUsed.NoFunction { name: name.clone() }
+        e => fail NotUsed.Defective { message: problem_of(name, e) }
+    }
+    std.json.decode<T>(output) catch {
+        bad => fail NotUsed.Defective { message: "`$name` returned something that is not in the contract: ${bad.format()}" }
+    }
+}

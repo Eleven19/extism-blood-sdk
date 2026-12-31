@@ -1,0 +1,45 @@
+/// The list of plug-ins, in a file such as `market.json`.
+namespace market.host
+
+/// A plug-in: a module with its config. One module with two configs is two plug-ins.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Plug {
+    /// The path of the module.
+    pub module: str
+    pub config: Map<str, str> = Map.new<str, str>()
+}
+
+/// The plug-ins of a marketplace.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields)
+pub struct Plan {
+    pub inventory: Plug
+    pub rentals: Vec<Plug>
+    /// The ways to pay. There must be one.
+    pub payments: Vec<Plug>
+}
+
+/// Reads the plan in the file at `path`. The paths in it are relative to its folder.
+pub fn Plan.read(path: str) -> Plan needs { std.sys.Fs } fails { NoPlan } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => fail NoPlan { message: "$path: ${kind.message()}" }
+        std.Malformed { .. } => fail NoPlan { message: "$path: this is not text" }
+    }
+    let plan = std.json.decode<Plan>(text) catch { bad => fail NoPlan { message: "$path: ${bad.format()}" } }
+    if plan.payments.is_empty() { fail NoPlan { message: "$path: there is no payment plug-in" } }
+    let folder = std.path.parent(path) ?? "."
+    plan.inventory.module = std.path.join(folder, plan.inventory.module)
+    for plug in mut plan.rentals { plug.module = std.path.join(folder, plug.module) }
+    for plug in mut plan.payments { plug.module = std.path.join(folder, plug.module) }
+    plan
+}
+
+/// Reads the module.
+pub fn Plug.manifest(plug: Plug) -> extism.Manifest needs { std.sys.Fs } fails { NotUsed } {
+    let manifest = extism.Manifest.file(plug.module) catch {
+        std.sys.IoError { kind, .. } => fail NotUsed.NotLoaded { message: "${plug.module}: ${kind.message()}" }
+    }
+    manifest.config = plug.config.clone()
+    manifest
+}

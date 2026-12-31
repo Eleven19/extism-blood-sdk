@@ -1,0 +1,50 @@
+/// Why the marketplace does not start, or does not use a plug-in.
+namespace market.host
+
+/// The list of plug-ins is not correct.
+@derive(Eq)
+pub struct NoPlan { pub message: str }
+
+impl Show for NoPlan { fn show(e: Self, mut out: str) { out.push(e.message) } }
+
+/// Why a plug-in is not used. The other plug-ins still work.
+@derive(Eq)
+pub enum NotUsed {
+    /// It is not a Wasm module, or it imports something that the marketplace does not give.
+    NotLoaded { message: str }
+    /// A function that the contract requires is not there.
+    NoFunction { name: str }
+    /// It uses another version of the contract.
+    Version { api: u32 }
+    /// Its id has a character that is not permitted, is empty, or is too long.
+    BadId { id: str }
+    /// A plug-in before it has the same id.
+    SameId { id: str }
+    BadOffer { offer: str, problem: str }
+    /// One of its functions failed, or returned something that is not in the contract.
+    Defective { message: str }
+}
+
+impl Show for NotUsed {
+    fn show(why: Self, mut out: str) {
+        out.push(match why {
+            .NotLoaded { message } => "it does not load: $message"
+            .NoFunction { name } => "it has no function `$name`"
+            .Version { api } => "it uses version $api of the contract, and this marketplace accepts ${market.api.VERSION}"
+            .BadId { id } => "its id `$id` is not 1 to 40 characters from a-z, 0-9 and -"
+            .SameId { id } => "there is already a plug-in with the id `$id`"
+            .BadOffer { offer, problem } => "its offer `$offer` $problem"
+            .Defective { message } => message
+        })
+    }
+}
+
+/// A sentence about a call of the function `name` that failed.
+priv fn problem_of(name: str, e: extism.CallError) -> str {
+    match e {
+        .Plugin { message, .. } => "`$name` failed: $message"
+        .Trap { message, .. } => "`$name` stopped: $message"
+        .Timeout { after_ms } => "`$name` needs more than $after_ms ms"
+        _ => "`$name` failed: $e"
+    }
+}

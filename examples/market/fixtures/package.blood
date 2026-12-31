@@ -1,0 +1,5 @@
+/// Small plug-ins in the text format of Wasm, for the tests of the host and of the contract check.
+Package {
+    name: "market.fixtures"
+    caps: []
+}

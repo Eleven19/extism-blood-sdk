@@ -1,0 +1,111 @@
+/// Makes small plug-ins in the text format of Wasm. A test says what each function does, also what a kit does not permit.
+namespace market.fixtures
+
+/// What a function does after its output.
+@derive(Copy, Eq)
+pub enum End {
+    Returns
+    /// It has no end, so the time limit stops it.
+    Spins
+    /// It does something that Wasm does not permit.
+    Traps
+}
+
+/// A function of a plug-in.
+pub struct Fake {
+    pub name: str
+    /// The functions of the host that it calls, each with its input.
+    pub calls: Vec<(str, str)> = []
+    pub output: str = ""
+    /// The output is `Refused`, and the reason is the last answer of the host, with `'` in place of `"`.
+    pub tells: bool = false
+    pub end: End = .Returns
+}
+
+/// A function that only has an output.
+pub fn says(name: str, output: str) -> Fake { Fake { name: name.clone(), output: output.clone() } }
+
+/// A plug-in with these functions. It imports only the functions of the host that it calls.
+pub fn module(functions: [Fake]) -> str {
+    let texts = Texts {}
+    let imported: Vec<str> = []
+    let imports = ""
+    let bodies = ""
+    for f in functions {
+        bodies.push("  (func (export \"${f.name}\") (result i32) (local $$reply i64)\n")
+        for (called, input) in f.calls {
+            if !imported.contains(called) {
+                imports.push("  (import \"extism:host/user\" \"$called\" (func $$$called (param i64) (result i64)))\n")
+                imported.push(called.clone())
+            }
+            bodies.push("    (local.set $$reply (call $$$called (call $$block ${texts.add(input)})))\n")
+        }
+        if f.tells {
+            bodies.push("    (call $$tell (local.get $$reply))\n")
+        } else if !f.output.is_empty() {
+            bodies.push("    (call $$say ${texts.add(f.output)})\n")
+        }
+        bodies.push(match f.end { .Returns => "", .Spins => "    (loop $$l (br $$l))\n", .Traps => "    (unreachable)\n" })
+        bodies.push("    (i32.const 0))\n")
+    }
+    let before = texts.add("{\"Refused\":{\"reason\":\"")
+    let after = texts.add("\"}}")
+    "(module\n$ENV$imports  (memory (export \"memory\") 4)\n  (data (i32.const 0) \"${texts.data}\")\n$HELPERS$TELL_START$before$TELL_MIDDLE$after$TELL_END$bodies)"
+}
+
+/// The texts in the memory of the plug-in.
+struct Texts { data: str = "", len: u64 = 0 }
+
+/// Adds a text, and returns its offset and its length as two constants.
+fn Texts.add(mut texts: Texts, text: str) -> str {
+    let at = texts.len
+    for byte in std.bytes.of_str(text) { texts.data.push("\\${std.enc.hex_str([byte])}") }
+    texts.len += text.len()
+    "(i32.const $at) (i32.const ${text.len()})"
+}
+
+const ENV: str = r#"  (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+  (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
+  (import "extism:host/env" "length" (func $length (param i64) (result i64)))
+  (import "extism:host/env" "load_u8" (func $load (param i64) (result i32)))
+  (import "extism:host/env" "store_u8" (func $store (param i64 i32)))
+"#
+
+/// `block` copies a text to a new block. `say` makes it the output.
+const HELPERS: str = r#"  (func $block (param $at i32) (param $len i32) (result i64) (local $b i64) (local $i i32)
+    (local.set $b (call $alloc (i64.extend_i32_u (local.get $len))))
+    (block $end (loop $next
+      (br_if $end (i32.ge_u (local.get $i) (local.get $len)))
+      (call $store (i64.add (local.get $b) (i64.extend_i32_u (local.get $i))) (i32.load8_u (i32.add (local.get $at) (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $next)))
+    (local.get $b))
+  (func $say (param $at i32) (param $len i32)
+    (call $out (call $block (local.get $at) (local.get $len)) (i64.extend_i32_u (local.get $len))))
+  (global $end (mut i32) (i32.const 131072))
+  (func $add (param $byte i32)
+    (i32.store8 (global.get $end) (local.get $byte))
+    (global.set $end (i32.add (global.get $end) (i32.const 1))))
+  (func $add_text (param $at i32) (param $len i32) (local $i i32)
+    (block $end (loop $next
+      (br_if $end (i32.ge_u (local.get $i) (local.get $len)))
+      (call $add (i32.load8_u (i32.add (local.get $at) (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $next))))
+"#
+
+const TELL_START: str = r#"  (func $tell (param $reply i64) (local $i i64) (local $byte i32)
+    (call $add_text "#
+
+const TELL_MIDDLE: str = r#")
+    (block $end (loop $next
+      (br_if $end (i64.ge_u (local.get $i) (call $length (local.get $reply))))
+      (local.set $byte (call $load (i64.add (local.get $reply) (local.get $i))))
+      (call $add (select (i32.const 39) (local.get $byte) (i32.eq (local.get $byte) (i32.const 34))))
+      (local.set $i (i64.add (local.get $i) (i64.const 1)))
+      (br $next)))
+    (call $add_text "#
+
+const TELL_END: str = r#")
+    (call $say (i32.const 131072) (i32.sub (global.get $end) (i32.const 131072))))
+"#
