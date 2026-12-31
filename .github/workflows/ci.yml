@@ -66,3 +66,5 @@ jobs:
       - run: blood test
       - run: blood test --asan
       - run: blood test --tsan
+        env:
+          TSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/tsan.supp

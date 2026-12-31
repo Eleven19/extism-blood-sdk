@@ -1,0 +1,8 @@
+# Wasmtime is a prebuilt Rust library without ThreadSanitizer. On Linux the tool
+# sees the memory calls of that library, but not its locks, and thus reports races
+# between its compiler threads. These lines ignore a report only if a function of
+# the library is in it. Races in our C and Blood code stay visible.
+race:wasmtime.*-cgu
+race:/rustc/
+race:^wasmtime_
+race:^wasm_
