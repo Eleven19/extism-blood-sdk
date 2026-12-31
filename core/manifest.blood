@@ -6,6 +6,10 @@ namespace extism
 pub struct Manifest {
     /// The module, in the binary format or the text format of Wasm.
     pub wasm: Vec<u8>
+    /// What the plug-in can read as its config.
+    pub config: Map<str, str> = Map.new<str, str>()
+    /// The limit for all variables together. Each one counts its key, its value and 48 bytes.
+    pub max_var_bytes: u64 = 1_048_576
 }
 
 /// A manifest with a module, and without config.
@@ -14,4 +18,16 @@ pub fn Manifest.new(move wasm: Vec<u8>) -> Manifest { Manifest { wasm } }
 /// A manifest with the module in the file at `path`.
 pub fn Manifest.file(path: str) -> Manifest needs { std.sys.Fs } fails { std.sys.IoError } {
     Manifest.new(std.sys.Fs.read(path)?)
+}
+
+/// Adds one value to the config. For Extism, an empty value is the same as no value.
+pub fn Manifest.with_config(move m: Manifest, key: str, value: str) -> Manifest {
+    m.config.insert(key.clone(), value.clone())
+    m
+}
+
+/// Changes the limit for the variables. With 0, the plug-in cannot keep variables.
+pub fn Manifest.with_max_var_bytes(move m: Manifest, bytes: u64) -> Manifest {
+    m.max_var_bytes = bytes
+    m
 }

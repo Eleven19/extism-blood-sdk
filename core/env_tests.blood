@@ -1,0 +1,88 @@
+namespace extism
+
+priv fn env() -> Manifest { Manifest.new(std.bytes.of_str(ENV)) }
+
+test "gives the config" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(env().with_config("a", "1").with_config("empty", ""), [])?
+        defer Plugin.close(move p)
+        assert p.call_text("config", "a")? == "1"
+        assert p.call_text("config", "b")? == ""
+        assert p.call_text("config", "empty")? == ""
+    }
+}
+
+test "keeps variables between calls" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(env(), [])?
+        defer Plugin.close(move p)
+        assert p.call_text("get", "k")? == ""
+        p.call("set", std.bytes.of_str("kone"))?
+        assert p.call_text("get", "k")? == "one"
+        assert p.call_text("get", "j")? == ""
+        p.call("set", std.bytes.of_str("k"))?
+        assert p.call_text("get", "k")? == ""
+    }
+}
+
+test "limits the variables" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(env().with_max_var_bytes(100), [])?
+        defer Plugin.close(move p)
+        let forty = "0123456789".repeat(4)
+        for _i in 0..10 { p.call("set", std.bytes.of_str("k$forty"))? }
+        let full: Result<Vec<u8>, CallError> = try p.call("set", std.bytes.of_str("j$forty"))
+        assert full == Result.Err(CallError.VarsFull { max_bytes: 100 })
+        assert p.call_text("get", "k")? == forty
+        assert p.call_text("get", "j")? == ""
+        p.call("set", std.bytes.of_str("k"))?
+        p.call("set", std.bytes.of_str("j$forty"))?
+        assert p.call_text("get", "j")? == forty
+    }
+}
+
+test "a limit of 0 disables variables" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(env().with_max_var_bytes(0), [])?
+        defer Plugin.close(move p)
+        let full: Result<Vec<u8>, CallError> = try p.call("set", std.bytes.of_str("k1"))
+        assert full == Result.Err(CallError.VarsFull { max_bytes: 0 })
+    }
+}
+
+/// What a plug-in logged.
+priv service Seen { fn lines() -> Vec<str>; }
+
+/// Keeps all messages from the level Warn.
+priv layer Recorder: std.Log, Seen {
+    let lines: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn enabled(level: std.log.Level, _target: str) -> bool { level.severity() >= std.log.Level.Warn.severity() }
+    fn emit(level: std.log.Level, target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        std.sync.Mutex.with(lines, { mut all => all.push("$target $level $msg") })
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+    fn lines() -> Vec<str> { std.sync.Mutex.with(lines, { mut all => all.clone() }) }
+}
+
+test "gives messages to the log of the program" {
+    provide { Live, Recorder } {
+        let p = Plugin.open(env(), [])?
+        defer Plugin.close(move p)
+        p.call("log", std.bytes.of_str("hi"))?
+        assert Seen.lines() == ["extism Level.Warn hi"]
+        let level: Result<Vec<u8>, CallError> = try p.call("level", [])
+        assert level is .Err(CallError.Plugin { code: 3, .. })
+    }
+}
+
+test "gives a level above all others without a log" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(env(), [])?
+        defer Plugin.close(move p)
+        let level: Result<Vec<u8>, CallError> = try p.call("level", [])
+        assert level is .Err(CallError.Plugin { code: 2147483647, .. })
+    }
+}

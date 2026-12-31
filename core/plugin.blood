@@ -9,6 +9,7 @@ pub bundle Live = { Wasmtime, Http.Denied }
 /// A plug-in runs one call at a time. To run calls at the same time, open one plug-in for each task.
 pub linear struct Plugin {
     priv raw: Raw
+    priv state: State
 }
 
 /// Loads the plug-in of `manifest`. `functions` are the functions of the host that it can call.
@@ -19,12 +20,12 @@ pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plug
     let raw = Wasmtime.new(-1) ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
     errdefer Wasmtime.close(raw)
     if !Wasmtime.load(raw, manifest.wasm) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
-    Plugin { raw }
+    Plugin { raw, state: state_of(move manifest) }
 }
 
 /// Stops the plug-in and frees its memory.
 pub fn Plugin.close(move p: Plugin) needs { Wasmtime } {
-    let Plugin { raw } = move p
+    let Plugin { raw, .. } = move p
     Wasmtime.close(raw)
 }
 
@@ -38,7 +39,7 @@ pub fn Plugin.call(mut p: Plugin, name: str, input: [u8]) -> Vec<u8>
     let raw = p.raw
     errdefer Wasmtime.abort(raw)
     let event = Wasmtime.start(raw, std.bytes.of_str(name), input, 0)
-    if event == HOST_CALL { fail CallError.BadReply { name: read_text(raw, FUNCTION) } }
+    while event == HOST_CALL { event = answer_env(mut p.state, raw)? }
     finish(raw, event, name)?
 }
 
