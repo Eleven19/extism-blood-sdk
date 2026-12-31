@@ -34,10 +34,10 @@ enum { TURN_CALLER, TURN_WORKER };
 enum { GO_ON, STOP_ABORT, STOP_TIMEOUT };
 
 // The kernel functions that the shim calls itself.
-enum { ALLOC, FREE, LENGTH, INPUT_SET, OUTPUT_OFFSET, OUTPUT_LENGTH, ERROR_SET, ERROR_GET, RESET, KERNEL_FUNCTIONS };
+enum { ALLOC, FREE, LENGTH, LENGTH_UNSAFE, INPUT_SET, OUTPUT_OFFSET, OUTPUT_LENGTH, ERROR_SET, ERROR_GET, RESET, KERNEL_FUNCTIONS };
 static const struct { const char *name; int params, results; } KERNEL_NAMES[KERNEL_FUNCTIONS] = {
-  {"alloc", 1, 1}, {"free", 1, 0}, {"length", 1, 1}, {"input_set", 2, 0}, {"output_offset", 0, 1},
-  {"output_length", 0, 1}, {"error_set", 1, 0}, {"error_get", 0, 1}, {"reset", 0, 0},
+  {"alloc", 1, 1}, {"free", 1, 0}, {"length", 1, 1}, {"length_unsafe", 1, 1}, {"input_set", 2, 0},
+  {"output_offset", 0, 1}, {"output_length", 0, 1}, {"error_set", 1, 0}, {"error_get", 0, 1}, {"reset", 0, 0},
 };
 
 typedef struct { uint8_t *data; size_t len; } bytes;
@@ -55,9 +55,17 @@ typedef struct host_fn {
   char result;
 } host_fn;
 
+// An export of the module that has one result, and whether that is an `i32`.
+typedef struct checked {
+  struct checked *next;
+  bool gives_i32;
+  char name[];
+} checked;
+
 struct plugin {
   wasm_engine_t *engine;
-  wasmtime_module_t *kernel, *module;
+  wasmtime_module_t *kernel, *module, *checker;
+  checked *results;
   host_fn *functions;
   int64_t max_bytes; // for each memory, or -1
 
@@ -168,9 +176,10 @@ static bool read_memory(plugin *p, wasmtime_context_t *cx, bytes *to, uint64_t o
   return copy(to, wasmtime_memory_data(cx, &p->memory) + offset, len);
 }
 
+// Copies a block. The offset 0 is no data, and all other offsets must be those of a block.
 static bool read_block(plugin *p, wasmtime_context_t *cx, bytes *to, uint64_t offset) {
   uint64_t len = 0;
-  if (offset && !kernel_call(p, cx, LENGTH, offset, 0, &len)) return false;
+  if (offset && (!kernel_call(p, cx, LENGTH, offset, 0, &len) || !len)) return false;
   return read_memory(p, cx, to, offset, len);
 }
 
@@ -247,11 +256,12 @@ static wasm_trap_t *host_callback(void *env, wasmtime_caller_t *caller, const wa
     p->raw[i] = args[i];
     clear(&p->args[i]);
     if (f->params[i] != 'b' && f->params[i] != 'B') continue;
-    uint64_t offset = (uint64_t)args[i].of.i64;
-    if (!read_block(p, cx, &p->args[i], offset)) return trap_of("an argument is not a block of memory");
-    if (f->params[i] == 'B' && offset && !kernel_call(p, cx, FREE, offset, 0, NULL)) {
-      return trap_of("the kernel did not free a block");
-    }
+    if (!read_block(p, cx, &p->args[i], (uint64_t)args[i].of.i64)) return trap_of("an argument is not a block of memory");
+  }
+  // Two arguments can be the same block, so read all of them first.
+  for (size_t i = 0; i < n_args; i++) {
+    uint64_t offset = f->params[i] == 'B' ? (uint64_t)args[i].of.i64 : 0;
+    if (offset && !kernel_call(p, cx, FREE, offset, 0, NULL)) return trap_of("the kernel did not free a block");
   }
   p->called = f;
   give_to_caller(p, HOST_CALL);
@@ -322,7 +332,8 @@ static bool begin_life(plugin *p) {
   end_life(p);
   p->store = wasmtime_store_new(p->engine, NULL, NULL);
   p->cx = wasmtime_store_context(p->store);
-  if (p->max_bytes >= 0) wasmtime_store_limiter(p->store, p->max_bytes, -1, -1, -1, -1);
+  // An element of a table needs about 8 bytes.
+  if (p->max_bytes >= 0) wasmtime_store_limiter(p->store, p->max_bytes, p->max_bytes / 8, -1, -1, -1);
   wasmtime_context_set_epoch_deadline(p->cx, NO_LIMIT);
   p->linker = wasmtime_linker_new(p->engine);
   wasmtime_error_t *error = wasmtime_linker_module(p->linker, p->cx, ENV, strlen(ENV), p->kernel);
@@ -401,12 +412,45 @@ static bool begin_instance(plugin *p) {
   return true;
 }
 
+// (module (import "" "" (func (result i32))))
+static const uint8_t CHECKER[] = {0, 'a', 's', 'm', 1, 0, 0, 0, 1, 5, 1, 0x60, 0, 1, 0x7f, 2, 5, 1, 0, 0, 0, 0};
+
+// Whether the only result of the export `name` is an `i32`. `wasm_valtype_kind` aborts the program
+// for types such as `v128`. Thus a small module imports the function with the type that it must have.
+static bool gives_i32(plugin *p, const char *name) {
+  for (checked *c = p->results; c; c = c->next) {
+    if (!strcmp(c->name, name)) return c->gives_i32;
+  }
+  wasmtime_error_t *error = NULL;
+  wasmtime_extern_t item;
+  wasmtime_instance_t instance;
+  wasm_trap_t *trap = NULL;
+  if (!p->checker) error = wasmtime_module_new(p->engine, CHECKER, sizeof CHECKER, &p->checker);
+  if (!error && wasmtime_instance_export_get(p->cx, &p->instance, name, strlen(name), &item)) {
+    error = wasmtime_instance_new(p->cx, p->checker, &item, 1, &instance, &trap);
+  }
+  bool fits = !error && !trap;
+  if (error) wasmtime_error_delete(error);
+  if (trap) wasm_trap_delete(trap);
+  checked *c = malloc(sizeof *c + strlen(name) + 1);
+  if (c) {
+    c->next = p->results;
+    c->gives_i32 = fits;
+    strcpy(c->name, name);
+    p->results = c;
+  }
+  return fits;
+}
+
 // Reads the error that the plug-in set, if there is one.
+//
+// The plug-in can damage the list of blocks so that `length` has no end, and there can be no time
+// limit here. `length_unsafe` does not use the list, and `read_memory` checks what it gives.
 static bool read_error(plugin *p) {
-  uint64_t offset = 0;
+  uint64_t offset = 0, len = 0;
   bytes text = {0};
   if (!kernel_call(p, p->cx, ERROR_GET, 0, 0, &offset) || !offset) return false;
-  if (!read_block(p, p->cx, &text, offset) || !text.len) {
+  if (!kernel_call(p, p->cx, LENGTH_UNSAFE, offset, 0, &len) || !read_memory(p, p->cx, &text, offset, len) || !len) {
     clear(&text);
     return false;
   }
@@ -430,20 +474,22 @@ static int run(plugin *p) {
   wasm_functype_t *type = exported(p, p->function, strlen(p->function));
   if (!type) return NO_FUNCTION;
   const wasm_valtype_vec_t *results = wasm_functype_results(type);
-  bool has_code = results->size == 1 && wasm_valtype_kind(results->data[0]) == WASM_I32;
-  bool fits = takes_nothing(type) && (results->size == 0 || has_code);
+  bool has_code = results->size == 1;
+  bool fits = takes_nothing(type) && results->size <= 1;
   wasm_functype_delete(type);
   if (!fits) return BAD_SIGNATURE;
 
   if ((p->spent || !p->store) && !begin_life(p)) return TRAP;
   wasmtime_context_set_epoch_deadline(p->cx, 1);
+  // The constructors come first, so that they do not change the error and the output of the call.
+  if (!p->has_instance && !begin_instance(p)) return broken(p);
+  if (has_code && !gives_i32(p, p->function)) return BAD_SIGNATURE;
   uint64_t input = 0;
   if (!kernel_call(p, p->cx, ERROR_SET, 0, 0, NULL) || !kernel_call(p, p->cx, RESET, 0, 0, NULL) ||
       !write_block(p, p->cx, p->input, &input) || !kernel_call(p, p->cx, INPUT_SET, input, p->input.len, NULL)) {
     say(p, "out of memory for the input");
     return broken(p);
   }
-  if (!p->has_instance && !begin_instance(p)) return broken(p);
   wasmtime_val_t code = {.kind = WASMTIME_I32};
   if (!call_export(p, p->function, has_code ? &code : NULL)) return broken(p);
   if (!strcmp(p->function, "_start")) p->spent = true; // A command runs one time.
@@ -551,15 +597,7 @@ plugin *extism_blood_new(int64_t max_pages) {
   return NULL;
 }
 
-static bool same_types(const wasm_valtype_vec_t *a, const wasm_valtype_vec_t *b) {
-  if (a->size != b->size) return false;
-  for (size_t i = 0; i < a->size; i++) {
-    if (wasm_valtype_kind(a->data[i]) != wasm_valtype_kind(b->data[i])) return false;
-  }
-  return true;
-}
-
-// Names the first import that the linker does not have, or has with a different type.
+// Whether the linker has all imports, with the right types. It does not run the module.
 static bool imports_fit(plugin *p) {
   wasm_importtype_vec_t all;
   wasmtime_module_imports(p->module, &all);
@@ -567,18 +605,11 @@ static bool imports_fit(plugin *p) {
   for (size_t i = 0; i < all.size && fit; i++) {
     const wasm_name_t *module = wasm_importtype_module(all.data[i]);
     const wasm_name_t *name = wasm_importtype_name(all.data[i]);
-    const wasm_externtype_t *type = wasm_importtype_type(all.data[i]);
-    const wasm_functype_t *wanted = wasm_externtype_as_functype_const(type);
+    bool is_function = wasm_externtype_as_functype_const(wasm_importtype_type(all.data[i])) != NULL;
     wasmtime_extern_t item;
     bool known = wasmtime_linker_get(p->linker, p->cx, module->data, module->size, name->data, name->size, &item);
-    if (known && wanted && item.kind == WASMTIME_EXTERN_FUNC) {
-      wasm_functype_t *given = wasmtime_func_type(p->cx, &item.of.func);
-      fit = same_types(wasm_functype_params(wanted), wasm_functype_params(given)) &&
-            same_types(wasm_functype_results(wanted), wasm_functype_results(given));
-      wasm_functype_delete(given);
-    } else {
-      fit = known && !wanted && item.kind != WASMTIME_EXTERN_FUNC;
-    }
+    // The kernel exports its memory, but it is not for the plug-in.
+    fit = known && is_function;
     if (fit) continue;
     char text[512];
     snprintf(text, sizeof text, known ? "the plug-in needs `%.*s` of `%.*s` with a different type"
@@ -588,7 +619,21 @@ static bool imports_fit(plugin *p) {
     say(p, text);
   }
   wasm_importtype_vec_delete(&all);
-  return fit;
+  if (!fit) return false;
+  wasmtime_instance_pre_t *ready = NULL;
+  wasmtime_error_t *error = wasmtime_linker_instantiate_pre(p->linker, p->module, &ready);
+  if (error) {
+    say_why(p, error, NULL);
+    bytes why = p->error;
+    p->error = (bytes){0};
+    char text[512];
+    snprintf(text, sizeof text, "the plug-in needs a function with a different type: %.400s", why.data ? (char *)why.data : "");
+    clear(&why);
+    say(p, text);
+    return false;
+  }
+  wasmtime_instance_pre_delete(ready);
+  return true;
 }
 
 // Compiles the module, in the binary or the text format. If it fails, `extism_blood_text(p, 1)` says why.
@@ -721,6 +766,12 @@ void extism_blood_close(plugin *p) {
   end_life(p);
   if (p->module) wasmtime_module_delete(p->module);
   if (p->kernel) wasmtime_module_delete(p->kernel);
+  if (p->checker) wasmtime_module_delete(p->checker);
+  while (p->results) {
+    checked *c = p->results;
+    p->results = c->next;
+    free(c);
+  }
   wasm_engine_delete(p->engine);
   while (p->functions) {
     host_fn *f = p->functions;

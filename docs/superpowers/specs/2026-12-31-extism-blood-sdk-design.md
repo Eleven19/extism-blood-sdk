@@ -110,7 +110,7 @@ unknown fields are errors, as in the Rust SDK. A module can be a Wasm binary or 
 |---|---|
 | `wasm` | One module: `path` or `data`, with `name` and `hash`. `url` or more than one module gives `Unsupported` |
 | `config`, `timeout_ms`, `allowed_hosts` | Yes |
-| `memory.max_pages` | Yes, for each memory. The Rust SDK limits the total of all memories |
+| `memory.max_pages` | Yes, for each memory. The Rust SDK limits the total of all memories, and stops the plug-in at the limit. Here `memory.grow` gives -1, as Wasm says. A table has the same limit in bytes, which Extism does not have |
 | `memory.max_var_bytes` | Yes. Default 1 MiB, and 0 disables variables. Each entry counts key, value and 48 bytes |
 | `memory.max_http_response_bytes` | Yes. Default 50 MiB |
 | `allowed_paths` | `Unsupported` if it is not empty, because it needs WASI |
@@ -148,7 +148,8 @@ plug-in gets the 3xx status. Blood's client speaks TLS 1.3 only. Response header
 Extism. `Manifest.with_response_headers()` turns them on.
 
 The time limit of the plug-in includes HTTP and host functions. HTTP gets the time that remains. A host
-function that blocks is not stopped, but the plug-in stops when it returns.
+function that blocks is not stopped, but the plug-in stops when it returns. One Wasm instruction that
+fills a very large memory is not stopped either, so a program that does not trust its plug-ins also sets `max_pages`.
 
 ## Supply of Wasmtime
 

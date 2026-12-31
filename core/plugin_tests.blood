@@ -116,7 +116,8 @@ test "refuses an import that is not known" {
     provide { Live, std.Log.Null } {
         assert load_problem(SHOUT) == "the plug-in needs the function `shout` of `extism:host/user`"
         let wrong = "(module (import \"extism:host/env\" \"alloc\" (func (param i32))))"
-        assert load_problem(wrong) == "the plug-in needs `alloc` of `extism:host/env` with a different type"
+        let problem = load_problem(wrong)
+        assert problem.contains("different type") && problem.contains("extism:host/env::alloc") && problem.contains("i32")
     }
 }
 

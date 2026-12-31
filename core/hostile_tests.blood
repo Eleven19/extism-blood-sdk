@@ -1,0 +1,164 @@
+/// Plug-ins that try to harm the program, or that use Extism in the wrong way.
+namespace extism
+
+/// Damages the list of blocks of Extism, so that a search in it has no end.
+const ENDLESS: str = r#"(module
+  (import "extism:host/env" "input_offset" (func $in (result i64)))
+  (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
+  (import "extism:host/env" "store_u8" (func $store (param i64 i32)))
+  (import "extism:host/env" "error_set" (func $err (param i64)))
+  (import "extism:host/user" "ask" (func $ask))
+  (func $store4 (param $p i64) (param $v i32) (local $i i64)
+    (loop $next
+      (call $store (i64.add (local.get $p) (local.get $i)) (i32.shr_u (local.get $v) (i32.mul (i32.wrap_i64 (local.get $i)) (i32.const 8))))
+      (local.set $i (i64.add (local.get $i) (i64.const 1)))
+      (br_if $next (i64.lt_u (local.get $i) (i64.const 4)))))
+  (func $break
+    (call $err (call $alloc (i64.const 8)))
+    (call $store4 (i64.sub (call $in) (i64.const 8)) (i32.const -12)))
+  (func (export "returns") (call $break))
+  (func (export "traps") (call $break) (unreachable))
+  (func (export "asks") (call $break) (call $ask)))"#
+
+test "a damaged list of blocks does not stop the program" {
+    provide { Live, std.Log.Null } {
+        for name in ["returns", "traps", "asks"] {
+            let p = Plugin.open(Manifest.new(std.bytes.of_str(ENDLESS)).with_timeout_ms(300), [HostFn { name: "ask", params: [], result: .None }])?
+            defer Plugin.close(move p)
+            let r: Result<Vec<u8>, CallError> = try p.call(name, std.bytes.of_str("input"))
+            assert r is .Err(_)
+        }
+    }
+}
+
+/// Uses blocks in the wrong way.
+const BLOCKS: str = r#"(module
+  (import "extism:host/env" "input_offset" (func $in (result i64)))
+  (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+  (import "extism:host/env" "length" (func $length (param i64) (result i64)))
+  (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
+  (import "extism:host/env" "store_u8" (func $store (param i64 i32)))
+  (import "extism:host/env" "config_get" (func $config (param i64) (result i64)))
+  (import "extism:host/env" "var_get" (func $get (param i64) (result i64)))
+  (import "extism:host/env" "var_set" (func $set (param i64 i64)))
+  (func $key (result i64) (local $k i64)
+    (local.set $k (call $alloc (i64.const 1)))
+    (call $store (local.get $k) (i32.const 107))
+    (local.get $k))
+  (func (export "set") (call $set (call $key) (call $in)))
+  (func (export "same") (local $k i64) (local.set $k (call $key)) (call $set (local.get $k) (local.get $k)))
+  (func (export "bad_value") (call $set (call $key) (i64.const 99999)))
+  (func (export "bad_key") (drop (call $config (i64.const 99999))))
+  (func (export "get") (local $r i64)
+    (local.set $r (call $get (call $key)))
+    (call $out (local.get $r) (call $length (local.get $r)))))"#
+
+test "a wrong block is a trap and changes nothing" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(BLOCKS)?
+        defer Plugin.close(move p)
+        p.call_text("set", "old")?
+        for name in ["bad_value", "bad_key"] {
+            let r: Result<Vec<u8>, CallError> = try p.call(name, [])
+            assert r is .Err(CallError.Trap { message, .. }) && message.contains("not a block")
+        }
+        assert p.call_text("get", "")? == "old"
+    }
+}
+
+test "one block can be the key and the value" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(BLOCKS)?
+        defer Plugin.close(move p)
+        p.call("same", [])?
+        assert p.call_text("get", "")? == "k"
+    }
+}
+
+test "refuses types that Extism does not have" {
+    provide { Live, std.Log.Null } {
+        for text in [
+            r#"(module (import "extism:host/env" "alloc" (func (param v128))))"#
+            r#"(module (import "extism:host/env" "alloc" (func (param i64) (result anyref))))"#
+            r#"(module (import "extism:host/env" "alloc" (func (param exnref) (result i64))))"#
+            r#"(module (type $f (func)) (import "extism:host/env" "alloc" (func (param (ref null $f)) (result i64))))"#
+            r#"(module (import "extism:host/env" "alloc" (func (param i32) (result i64))))"#
+            r#"(module (import "extism:host/env" "memory" (memory 1)))"#
+            r#"(module (import "extism:host/env" "alloc" (global i64)))"#
+            r#"(module (import "extism:host/env" "alloc" (tag)))"#
+        ] {
+            let opened: Result<Plugin, LoadError> = try open_text(text)
+            match move opened {
+                .Ok(p) => { p.close(); assert false }
+                .Err(LoadError.Invalid { message }) => assert message.contains("different type")
+                .Err(_) => assert false
+            }
+        }
+    }
+}
+
+/// Exports with a result that Extism does not have.
+const RESULTS: str = r#"(module
+  (type $f (func))
+  (global $n (mut i32) (i32.const 0))
+  (tag (export "tag"))
+  (global (export "ref") anyref (ref.null any))
+  (func (export "v128") (result v128) (global.set $n (i32.const 9)) (v128.const i32x4 0 0 0 0))
+  (func (export "anyref") (result anyref) (global.set $n (i32.const 9)) (ref.null any))
+  (func (export "exnref") (result exnref) (global.set $n (i32.const 9)) (ref.null exn))
+  (func (export "typed") (result (ref null $f)) (global.set $n (i32.const 9)) (ref.null $f))
+  (func (export "i64") (result i64) (global.set $n (i32.const 9)) (i64.const 1))
+  (func (export "two") (result i32 i32) (i32.const 1) (i32.const 1))
+  (func (export "n") (result i32) (global.get $n)))"#
+
+test "does not call a function with a wrong result" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(RESULTS)?
+        defer Plugin.close(move p)
+        for name in ["v128", "anyref", "exnref", "typed", "i64", "two", "v128"] {
+            let r: Result<Vec<u8>, CallError> = try p.call(name, [])
+            assert r == Result.Err(CallError.BadSignature { name: name.clone() })
+        }
+        for name in ["tag", "ref"] {
+            let r: Result<Vec<u8>, CallError> = try p.call(name, [])
+            assert r == Result.Err(CallError.NoFunction { name: name.clone() })
+        }
+        let _ = p.call("n", [])?
+    }
+}
+
+test "the limit for memory also limits a table" {
+    provide { Live, std.Log.Null } {
+        let text = r#"(module (table $t 1 funcref)
+          (func (export "small") (result i32) (table.grow $t (ref.null func) (i32.const 1000)))
+          (func (export "large") (result i32) (table.grow $t (ref.null func) (i32.const 40000000))))"#
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(text)).with_max_pages(20), [])?
+        defer Plugin.close(move p)
+        let small: Result<Vec<u8>, CallError> = try p.call("small", [])
+        assert small is .Err(CallError.Plugin { code: 1, .. })
+        let large: Result<Vec<u8>, CallError> = try p.call("large", [])
+        assert large is .Err(CallError.Plugin { code: -1, .. })
+    }
+}
+
+test "the constructors do not change the first call" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(r#"(module
+          (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
+          (import "extism:host/env" "store_u8" (func $store (param i64 i32)))
+          (import "extism:host/env" "error_set" (func $err (param i64)))
+          (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+          (import "extism:host/env" "input_length" (func $len (result i64)))
+          (func (export "_initialize") (local $b i64)
+            (local.set $b (call $alloc (i64.const 1)))
+            (call $store (local.get $b) (i32.const 88))
+            (call $err (local.get $b))
+            (call $out (local.get $b) (i64.const 1)))
+          (func (export "len") (result i32) (i32.wrap_i64 (call $len)))
+          (func (export "run")))"#)?
+        defer Plugin.close(move p)
+        assert p.call("run", [])?.is_empty()
+        let len: Result<Vec<u8>, CallError> = try p.call("len", std.bytes.of_str("123"))
+        assert len is .Err(CallError.Plugin { code: 3, .. })
+    }
+}

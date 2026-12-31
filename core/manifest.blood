@@ -82,7 +82,10 @@ pub fn Manifest.with_timeout_ms(move m: Manifest, ms: u64) -> Manifest {
     m
 }
 
-/// Limits each memory of the plug-in to `pages` pages of 64 KiB.
+/// Limits each memory of the plug-in to `pages` pages of 64 KiB, and each table to the same number of bytes.
+///
+/// Set it together with [[Manifest.with_timeout_ms]] for a plug-in that you do not trust. Without it, one instruction
+/// can fill a very large memory, and the time limit does not stop it before its end.
 pub fn Manifest.with_max_pages(move m: Manifest, pages: u32) -> Manifest {
     m.max_pages = .Some(pages)
     m
