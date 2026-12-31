@@ -19,6 +19,11 @@ Package {
                 url: "https://github.com/Eleven19/extism-blood-sdk/releases/download/wasmtime-48.0.12-1/wasmtime-48.0.12-1-macos-arm64.tar.gz"
                 sha256: "9f5deca8f8fb01d207cef8c862913b14ade91d73325767bbf2586d9be80fb6f7"
             }
+            Archive {
+                target: "windows-x64"
+                url: "https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.12/wasmtime-v48.0.12-x86_64-windows-c-api.zip"
+                sha256: "80895ddec6efef0d59efb3ea0cb5faac0d726d3c48f7e7fe800d0820bfbbfbdd"
+            }
         ]
         common: Link {
             c_sources: ["shim.c"]
@@ -27,5 +32,6 @@ Package {
         }
         macos: Link { frameworks: ["Security", "CoreFoundation", "SystemConfiguration"] }
         linux: Link { libs: ["dl", "m"], ld_flags: ["-pthread"] }
+        windows: Link { libs: ["advapi32", "ntdll", "ole32", "shell32", "userenv"] }
     }
 }

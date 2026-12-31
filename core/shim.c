@@ -7,14 +7,23 @@
 //
 // Only the thread that has the turn may touch a plug-in. The mutex of the turn orders all access,
 // so nothing else needs a lock.
-#include <errno.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define _CRT_SECURE_NO_WARNINGS
+#define WASM_API_EXTERN
+#define WASI_API_EXTERN
+#include <process.h>
+#include <windows.h>
+#else
 #include <pthread.h>
+#include <time.h>
+#endif
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <wasmtime.h>
 
 #include "kernel.h"
@@ -78,9 +87,15 @@ struct plugin {
   wasmtime_instance_t instance;
   bool has_instance, spent;
 
+#ifdef _WIN32
+  HANDLE thread;
+  SRWLOCK mutex;
+  CONDITION_VARIABLE changed;
+#else
   pthread_t thread;
   pthread_mutex_t mutex;
   pthread_cond_t changed;
+#endif
   int turn;
   bool quit;
 
@@ -103,11 +118,50 @@ struct plugin {
   uint64_t answer_bits;
 };
 
+#ifdef _WIN32
+static uint64_t now_ns(void) {
+  LARGE_INTEGER freq, count;
+  QueryPerformanceFrequency(&freq);
+  QueryPerformanceCounter(&count);
+  uint64_t f = (uint64_t)freq.QuadPart;
+  uint64_t c = (uint64_t)count.QuadPart;
+  return (c / f) * 1000000000u + ((c % f) * 1000000000u) / f;
+}
+
+static void lock_acquire(plugin *p) { AcquireSRWLockExclusive(&p->mutex); }
+static void lock_release(plugin *p) { ReleaseSRWLockExclusive(&p->mutex); }
+static void cond_wake(plugin *p) { WakeAllConditionVariable(&p->changed); }
+static void cond_wait(plugin *p) { SleepConditionVariableSRW(&p->changed, &p->mutex, INFINITE, 0); }
+
+static void wait_ns(plugin *p, uint64_t ns) {
+  uint64_t ms = ns / 1000000u + (ns % 1000000u ? 1u : 0u);
+  if (ms == 0) ms = 1;
+  if (ms >= INFINITE) ms = INFINITE - 1;
+  SleepConditionVariableSRW(&p->changed, &p->mutex, (DWORD)ms, 0);
+}
+#else
 static uint64_t now_ns(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 }
+
+static void lock_acquire(plugin *p) { pthread_mutex_lock(&p->mutex); }
+static void lock_release(plugin *p) { pthread_mutex_unlock(&p->mutex); }
+static void cond_wake(plugin *p) { pthread_cond_broadcast(&p->changed); }
+static void cond_wait(plugin *p) { pthread_cond_wait(&p->changed, &p->mutex); }
+
+static void wait_ns(plugin *p, uint64_t ns) {
+#ifdef __APPLE__
+  struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)};
+  pthread_cond_timedwait_relative_np(&p->changed, &p->mutex, &t);
+#else
+  uint64_t at = now_ns() + ns;
+  struct timespec t = {(time_t)(at / 1000000000u), (long)(at % 1000000000u)};
+  pthread_cond_timedwait(&p->changed, &p->mutex, &t);
+#endif
+}
+#endif
 
 static void clear(bytes *b) {
   free(b->data);
@@ -198,23 +252,12 @@ static bool write_block(plugin *p, wasmtime_context_t *cx, bytes from, uint64_t 
 
 // Gives the turn to the caller with `event`, and waits until it comes back.
 static void give_to_caller(plugin *p, int event) {
-  pthread_mutex_lock(&p->mutex);
+  lock_acquire(p);
   p->event = event;
   p->turn = TURN_CALLER;
-  pthread_cond_broadcast(&p->changed);
-  while (p->turn != TURN_WORKER) pthread_cond_wait(&p->changed, &p->mutex);
-  pthread_mutex_unlock(&p->mutex);
-}
-
-static void wait_ns(plugin *p, uint64_t ns) {
-#ifdef __APPLE__
-  struct timespec t = {(time_t)(ns / 1000000000u), (long)(ns % 1000000000u)};
-  pthread_cond_timedwait_relative_np(&p->changed, &p->mutex, &t);
-#else
-  uint64_t at = now_ns() + ns;
-  struct timespec t = {(time_t)(at / 1000000000u), (long)(at % 1000000000u)};
-  pthread_cond_timedwait(&p->changed, &p->mutex, &t);
-#endif
+  cond_wake(p);
+  while (p->turn != TURN_WORKER) cond_wait(p);
+  lock_release(p);
 }
 
 // Gives the turn to the worker, and waits for the next event. After the time limit, it stops the
@@ -222,12 +265,12 @@ static void wait_ns(plugin *p, uint64_t ns) {
 // the first try has no effect, such as before the start of the code.
 static int give_to_worker(plugin *p) {
   uint64_t deadline = p->deadline;
-  pthread_mutex_lock(&p->mutex);
+  lock_acquire(p);
   p->turn = TURN_WORKER;
-  pthread_cond_broadcast(&p->changed);
+  cond_wake(p);
   while (p->turn != TURN_CALLER) {
     if (!deadline) {
-      pthread_cond_wait(&p->changed, &p->mutex);
+      cond_wait(p);
       continue;
     }
     uint64_t now = now_ns();
@@ -239,7 +282,7 @@ static int give_to_worker(plugin *p) {
     }
   }
   int event = p->event;
-  pthread_mutex_unlock(&p->mutex);
+  lock_release(p);
   return event;
 }
 
@@ -525,9 +568,9 @@ static int run(plugin *p) {
 
 static void *work(void *env) {
   plugin *p = env;
-  pthread_mutex_lock(&p->mutex);
-  while (p->turn != TURN_WORKER) pthread_cond_wait(&p->changed, &p->mutex);
-  pthread_mutex_unlock(&p->mutex);
+  lock_acquire(p);
+  while (p->turn != TURN_WORKER) cond_wait(p);
+  lock_release(p);
   while (!p->quit) {
     int event = run(p);
     give_to_caller(p, event);
@@ -565,6 +608,26 @@ static const struct { const char *name, *params; char result; } HOST_NAMES[] = {
   {"get_log_level", "", 'i'},
 };
 
+#ifdef _WIN32
+static unsigned __stdcall work_win(void *env) {
+  work(env);
+  return 0;
+}
+
+static bool begin_thread(plugin *p) {
+  InitializeSRWLock(&p->mutex);
+  InitializeConditionVariable(&p->changed);
+  uintptr_t handle = _beginthreadex(NULL, WORKER_STACK, work_win, p, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+  if (!handle) return false;
+  p->thread = (HANDLE)handle;
+  return true;
+}
+
+static void end_thread(plugin *p) {
+  WaitForSingleObject(p->thread, INFINITE);
+  CloseHandle(p->thread);
+}
+#else
 static bool begin_thread(plugin *p) {
   pthread_condattr_t clock;
   pthread_condattr_init(&clock);
@@ -584,6 +647,13 @@ static bool begin_thread(plugin *p) {
   }
   return ok;
 }
+
+static void end_thread(plugin *p) {
+  pthread_join(p->thread, NULL);
+  pthread_mutex_destroy(&p->mutex);
+  pthread_cond_destroy(&p->changed);
+}
+#endif
 
 // Makes a plug-in without a module. `max_pages` is the limit of each memory, or -1.
 plugin *extism_blood_new(int64_t max_pages) {
@@ -770,14 +840,12 @@ void extism_blood_abort(plugin *p) {
 
 void extism_blood_close(plugin *p) {
   extism_blood_abort(p);
-  pthread_mutex_lock(&p->mutex);
+  lock_acquire(p);
   p->quit = true;
   p->turn = TURN_WORKER;
-  pthread_cond_broadcast(&p->changed);
-  pthread_mutex_unlock(&p->mutex);
-  pthread_join(p->thread, NULL);
-  pthread_mutex_destroy(&p->mutex);
-  pthread_cond_destroy(&p->changed);
+  cond_wake(p);
+  lock_release(p);
+  end_thread(p);
   end_life(p);
   if (p->module) wasmtime_module_delete(p->module);
   if (p->kernel) wasmtime_module_delete(p->kernel);
