@@ -188,7 +188,7 @@ test "gives the money back if the plug-in is too slow after the payment" {
     }
 }
 
-test "gives the money back if the payment is too slow, but was kept" {
+test "gives the money back if a slow payment was kept" {
     provide { Plugins } {
         let rental = market.fixtures.Fake { name: "book", calls: [("hold", HOLD), ("charge", CHARGE)], tells: true }
         let seen = run(rental, visa(.Spins, .Returns), wish("a", 2))?

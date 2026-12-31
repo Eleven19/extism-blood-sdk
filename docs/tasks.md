@@ -25,3 +25,9 @@ plug-in is slow, compared with a call. In a server, keep some plug-ins open and 
 
 A call waits until the plug-in is ready. In a program with `PoolTasks`, it uses one thread of the pool for that time. With a
 [time limit](limits.md#time), it cannot use the thread without end.
+
+## A plug-in that waits for another one
+
+A plug-in can ask your closure for something, and the closure can [call a second plug-in](shared.md#connect-them). Both calls
+are then open, but only one of them works at a time, so you do not need a task for that. The time limit of the first plug-in
+[includes the second one](failures.md#time).

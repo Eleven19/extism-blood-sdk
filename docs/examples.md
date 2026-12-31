@@ -1,8 +1,9 @@
 # Examples
 
-Three complete hosts are in the repository. Each one calls a plug-in from the
-[examples of the PDK](https://eleven19.github.io/extism-blood-pdk/examples/). CI builds them and compares their plug-ins in
-this SDK, in Extism's own library and in the Extism CLI.
+Three complete hosts are in the repository, and two applications that have their own plug-ins: [hello](#hello) and
+[market](#market). Each of the three hosts calls a plug-in from the [examples of the
+PDK](https://eleven19.github.io/extism-blood-pdk/examples/). CI builds them and compares their plug-ins in this SDK, in
+Extism's own library and in the Extism CLI.
 
 ## greet
 
@@ -49,3 +50,15 @@ dist/loud ../extism-blood-pdk/loud.wasm hello
 ```
 
 It prints `HELLO!`.
+
+## hello
+
+A plug-in and its host, in one workspace. [A plug-in and its host](pair.md) explains it.
+
+```sh examples/hello/run.sh
+```
+
+## market
+
+A marketplace of plug-ins that use each other. You can rent boats and videos, and pay in seven ways. All payments are
+simulations. Start with [The marketplace](marketplace.md).

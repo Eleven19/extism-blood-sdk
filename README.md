@@ -54,6 +54,9 @@ let output = plugin.call_with("loud", input, { call => std.text.upper(call.text(
 The closure can use the services and the variables of your program, and fail with an error type of its own.
 [Host functions](docs/host-functions.md) has a complete example.
 
+The closure can also call another plug-in. The [marketplace](docs/marketplace.md) is an application of plug-ins that use each
+other, with a guide for each part.
+
 ## HTTP
 
 A plug-in cannot send requests until you do three things:

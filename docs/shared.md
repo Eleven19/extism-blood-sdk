@@ -69,5 +69,4 @@ the host.
 Add one more plug-in that all rentals can use, such as a weather report for boats. It needs a type in `market.api`, a service
 in `market.pdk`, one more function in `Rental.open`, and one more branch in the closure.
 
-The section goes on with the payment plug-ins. Until then, [Host functions](host-functions.md) explains closures such as this
-one.
+The next page is about plug-ins that all do the same job: [Select one of many](choices.md).

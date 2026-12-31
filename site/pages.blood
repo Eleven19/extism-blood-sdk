@@ -48,10 +48,15 @@ pub fn sections() -> Vec<Section> {
             Page { slug: "kit", title: "Make a kit", summary: "Hide Extism from the authors of your plug-ins." }
             Page { slug: "rental", title: "Write a rental plug-in", summary: "Add kayaks to the marketplace, without a change in the host." }
             Page { slug: "shared", title: "Share one plug-in", summary: "Let many plug-ins use one inventory, through the host." }
+            Page { slug: "choices", title: "Select one of many", summary: "Offer many ways to pay, and use one module for four cards." }
+            Page { slug: "failures", title: "When a plug-in fails", summary: "Undo the work of more than one plug-in." }
+            Page { slug: "trust", title: "Trust", summary: "Say what each plug-in sees, and what it can do." }
+            Page { slug: "versions", title: "Change the contract", summary: "Change the types without a surprise for old plug-ins." }
+            Page { slug: "components", title: "Extism and the Component Model", summary: "Compare the two, and select one." }
         ] }
         Section { title: "Look it up", pages: [
             Page { slug: "reference", title: "API reference", summary: "Every public function, type, service and layer." }
-            Page { slug: "examples", title: "Examples", summary: "Three complete hosts." }
+            Page { slug: "examples", title: "Examples", summary: "Three complete hosts, and two applications with their plug-ins." }
             Page { slug: "how-it-works", title: "How it works", summary: "Wasmtime, the C file, and the thread of each plug-in." }
             Page { slug: "differences", title: "Differences from the Rust SDK", summary: "What is not here, and what does something else." }
             Page { slug: "troubleshooting", title: "Troubleshooting", summary: "What an error message means, and what to do." }

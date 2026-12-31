@@ -52,3 +52,8 @@ If the plug-in must know about the problem, do not fail. Return an answer that d
 
 The time limit of the plug-in includes your closure. The SDK does not stop the closure. If it comes back too late, the
 plug-in stops, and the call fails with `Timeout`.
+
+## Call another plug-in
+
+The closure can call a second plug-in, and give its answer to the first one. Thus plug-ins can use each other, and your
+program decides how. [Share one plug-in](shared.md) shows it, in an application with many plug-ins.
