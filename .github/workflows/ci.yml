@@ -116,7 +116,7 @@ jobs:
             curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/cli/releases/download/v$EXTISM_CLI/extism-v$EXTISM_CLI-$PLATFORM.zip" \
               -o extism.zip
             echo "$SHA256  extism.zip" | check_sha
-            unzip -o extism.zip extism.exe -d bin
+            python3 -c 'import zipfile; zipfile.ZipFile("extism.zip").extract("extism.exe", "bin")'
           else
             curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/cli/releases/download/v$EXTISM_CLI/extism-v$EXTISM_CLI-$PLATFORM.tar.gz" \
               -o extism.tar.gz
