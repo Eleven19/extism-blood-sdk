@@ -36,6 +36,7 @@ test "has the pages of this project" {
     assert slugs == [
         "start", "blood", "install", "test"
         "calls", "manifest", "host-functions", "logging", "http", "limits", "tasks"
+        "pair", "marketplace", "contract", "kit", "rental", "shared"
         "reference", "examples", "how-it-works", "differences", "troubleshooting", "changelog"
     ]
 }

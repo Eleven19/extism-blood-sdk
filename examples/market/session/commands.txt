@@ -1,0 +1,11 @@
+offers
+methods
+book jetskis/sport 2 Ada visa pay.number=4242424242424242
+book jetskis/sport 2 Ada visa licence=NO-123 pay.number=6011111111111117
+book jetskis/sport 2 Ada discover licence=NO-123 pay.number=6011111111111117
+book jetskis/sport 1 Ben paypal licence=NO-456 pay.email=ben@example.com
+return b-3
+book jetskis/sport 1 Ben paypal licence=NO-456 pay.email=ben@example.com
+book videos/night-tide 1 Cy applepay pay.token=apple-test-token
+terms sailboats/day-sailer
+terms videos/night-tide

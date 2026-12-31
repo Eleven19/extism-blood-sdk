@@ -41,6 +41,14 @@ pub fn sections() -> Vec<Section> {
             Page { slug: "limits", title: "Limits", summary: "Limit the time and the memory of a plug-in that you do not trust." }
             Page { slug: "tasks", title: "Plug-ins and tasks", summary: "Run many calls at the same time." }
         ] }
+        Section { title: "Build an application", pages: [
+            Page { slug: "pair", title: "A plug-in and its host", summary: "The smallest pair, in one workspace." }
+            Page { slug: "marketplace", title: "The marketplace", summary: "Run an application that is made of plug-ins, and see its parts." }
+            Page { slug: "contract", title: "Design a contract", summary: "Decide what the host and the plug-ins say to each other." }
+            Page { slug: "kit", title: "Make a kit", summary: "Hide Extism from the authors of your plug-ins." }
+            Page { slug: "rental", title: "Write a rental plug-in", summary: "Add kayaks to the marketplace, without a change in the host." }
+            Page { slug: "shared", title: "Share one plug-in", summary: "Let many plug-ins use one inventory, through the host." }
+        ] }
         Section { title: "Look it up", pages: [
             Page { slug: "reference", title: "API reference", summary: "Every public function, type, service and layer." }
             Page { slug: "examples", title: "Examples", summary: "Three complete hosts." }

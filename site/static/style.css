@@ -103,7 +103,7 @@ td code { white-space: nowrap; }
 
 /* Code */
 .code { background: var(--code); border-radius: 5px; position: relative; }
-.code figcaption { padding: 0.65rem 1.1rem 0; font: 0.85rem Mono, monospace; color: var(--quiet); }
+.code figcaption { overflow-wrap: anywhere; padding: 0.65rem 1.1rem 0; font: 0.85rem Mono, monospace; color: var(--quiet); }
 .code figcaption a { text-decoration: none; }
 .code figcaption a:hover { text-decoration: underline; }
 .code pre { margin: 0; padding: 0.95rem 1.1rem; overflow-x: auto; font-size: 0.9rem; line-height: 1.55; }

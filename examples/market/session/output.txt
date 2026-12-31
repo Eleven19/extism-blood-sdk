@@ -1,0 +1,20 @@
+sailboats/day-sailer    Day sailer, 6 m          250.00 per day   2 left
+sailboats/cruiser       Cruiser, 11 m            900.00 per day   1 left
+jetskis/sport           Sport jet ski             90.00 per hour  1 left    needs licence
+videos/night-tide       Night Tide                 4.00 per night
+visa        Visa              needs pay.number
+mastercard  Mastercard        needs pay.number
+amex        American Express  needs pay.number
+discover    Discover          needs pay.number
+applepay    Apple Pay         needs pay.token
+googlepay   Google Pay        needs pay.token
+paypal      PayPal            needs pay.email
+refused: a licence is necessary
+refused: this is not a Visa card
+booked b-3: Sport jet ski, 2 hours, 180.00, receipt discover-1
+refused: no unit is free
+returned
+booked b-5: Sport jet ski, 1 hour, 90.00, receipt paypal-1
+booked b-6: Night Tide, 1 night. Your code is VIDEOS-applepay-1, 4.00, receipt applepay-1
+Day sailer, 6 m: bring a sailing licence, and come back before sunset.
+this offer has no terms
