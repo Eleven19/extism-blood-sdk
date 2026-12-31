@@ -66,6 +66,10 @@ For a function that is not there, this prints `The call failed: CallError.NoFunc
 
 You can always call the plug-in again. What it still knows depends on the error:
 
+![Two cases side by side. Left: after a Plugin error, the next call uses the same instance and keeps its memory. Right: after a
+Trap or Timeout, a fresh instance with new memory replaces the broken one. Below both, the config sign and the variables
+notebook stay.](pictures/after-failure.svg)
+
 - After `Plugin`, `NoFunction`, `BadSignature` and `BadOutput`, the plug-in came to its normal end. It keeps its memory.
 - After all others, it stopped in the middle of its work, and its memory can be damaged. The next call starts a new
   instance. The config and the variables stay.

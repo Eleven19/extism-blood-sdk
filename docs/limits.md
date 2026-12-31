@@ -14,10 +14,13 @@ you did not write:
 | `with_max_http_response_bytes` | 50 MiB | `CallError.Http` |
 | `with_allowed_host` | No host | `CallError.HttpNotAllowed` |
 
+![The host calls a plug-in behind the wall in a room with a ceiling for with_max_pages and a clock for with_timeout_ms. The
+plug-in runs in a circle and is stopped at the limit with Timeout.](pictures/limits.svg)
+
 ## Time
 
 The limit is for one call. It includes the host functions and the HTTP requests of the call. A loop without end stops, and
-the plug-in is ready for the next call.
+the next call starts a [new instance](calls.md#after-a-failure) with fresh memory.
 
 The SDK stops Wasm code between two steps. One step that fills a very large memory comes to its end first. `with_max_pages` keeps
 such a step short, so set both limits.

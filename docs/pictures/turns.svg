@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 378">
+<!-- Two lanes, no wall: program on top, worker thread below -->
+<rect class="p-shadow" x="10" y="38" width="584" height="138" rx="14"/>
+<rect class="p-room-host" x="6" y="34" width="584" height="138" rx="14"/>
+<text x="20" y="58">Your program</text>
+
+<rect class="p-shadow" x="10" y="212" width="584" height="138" rx="14"/>
+<rect class="p-room-plug" x="6" y="208" width="584" height="138" rx="14"/>
+<text x="20" y="232">Worker thread</text>
+
+<!-- Step numbers along top -->
+<text class="p-mid p-quiet" x="80" y="22">1</text>
+<text class="p-mid p-quiet" x="172" y="22">2</text>
+<text class="p-mid p-quiet" x="264" y="22">3</text>
+<text class="p-mid p-quiet" x="356" y="22">4</text>
+<text class="p-mid p-quiet" x="448" y="22">5</text>
+<text class="p-mid p-quiet" x="540" y="22">6</text>
+
+<!-- Program lane: active in 1, sleeps in 2-3, active in 4, sleeps in 5, active in 6 -->
+<rect class="p-answer-mid" x="32" y="122" width="96" height="14" rx="7"/>
+<path class="p-line-quiet p-dash" d="M132 129H306"/>
+<rect class="p-answer-mid" x="310" y="122" width="92" height="14" rx="7"/>
+<path class="p-line-quiet p-dash" d="M406 129H492"/>
+<rect class="p-answer-mid" x="496" y="122" width="84" height="14" rx="7"/>
+
+<use href="#cast-host" x="58" y="68" width="46" height="58"/>
+<use href="#cast-host-asleep" x="196" y="68" width="46" height="58"/>
+<use href="#cast-host" x="334" y="68" width="46" height="58"/>
+<use href="#cast-host-asleep" x="426" y="68" width="46" height="58"/>
+<use href="#cast-host" x="518" y="68" width="46" height="58"/>
+
+<text class="p-mid p-code p-answer" x="80" y="160">call</text>
+<text class="p-mid p-quiet" x="218" y="160">waits</text>
+<text class="p-mid p-answer" x="356" y="160">closure</text>
+<text class="p-mid p-answer" x="538" y="160">result</text>
+
+<!-- Worker lane: sleeps in 1, active in 2-3, sleeps in 4, active in 5, sleeps in 6 -->
+<path class="p-line-quiet p-dash" d="M32 301H124"/>
+<rect class="p-ask-mid" x="128" y="294" width="180" height="14" rx="7"/>
+<path class="p-line-quiet p-dash" d="M312 301H402"/>
+<rect class="p-ask-mid" x="406" y="294" width="88" height="14" rx="7"/>
+<path class="p-line-quiet p-dash" d="M498 301H578"/>
+
+<use href="#cast-plugin-asleep" x="58" y="240" width="46" height="58"/>
+<use href="#cast-plugin" x="196" y="240" width="46" height="58"/>
+<use href="#cast-plugin-asleep" x="334" y="240" width="46" height="58"/>
+<use href="#cast-plugin" x="426" y="240" width="46" height="58"/>
+<use href="#cast-plugin-asleep" x="518" y="240" width="46" height="58"/>
+
+<text class="p-mid p-ask" x="172" y="332">runs</text>
+<text class="p-mid p-ask" x="264" y="332">asks host</text>
+<text class="p-mid p-quiet" x="356" y="332">waits</text>
+<text class="p-mid p-ask" x="450" y="332">finishes</text>
+
+<!-- Turn hand-off arrows between lanes -->
+<path class="p-line-answer" d="M126 136V288" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-ask" d="M308 292V142" marker-end="url(#cast-to-host)"/>
+<path class="p-line-answer" d="M404 136V288" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-ask" d="M494 292V142" marker-end="url(#cast-to-host)"/>
+
+<!-- Caption -->
+<text class="p-mid p-quiet" x="300" y="370">Only one side runs at a time</text>
+</svg>

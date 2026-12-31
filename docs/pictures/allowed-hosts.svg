@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 326">
+<!-- Shadows -->
+<rect class="p-shadow" x="10" y="14" width="128" height="302" rx="14"/>
+<rect class="p-shadow" x="206" y="14" width="192" height="302" rx="14"/>
+
+<!-- Plug-in room on left -->
+<rect class="p-room-plug" x="6" y="10" width="128" height="302" rx="14"/>
+<use href="#cast-plugin" x="26" y="96" width="88" height="112"/>
+<text class="p-mid" x="70" y="242">Plug-in</text>
+
+<!-- Wall on right edge of plug-in room -->
+<rect class="p-wall-fill" x="130" y="10" width="11" height="58" rx="3"/>
+<rect class="p-wall-hi" x="131" y="11" width="3" height="56" rx="1.5"/>
+<rect class="p-wall-fill" x="130" y="102" width="11" height="94" rx="2"/>
+<rect class="p-wall-hi" x="131" y="103" width="3" height="92" rx="1.5"/>
+<rect class="p-wall-fill" x="130" y="228" width="11" height="84" rx="3"/>
+<rect class="p-wall-hi" x="131" y="229" width="3" height="82" rx="1.5"/>
+
+<!-- Host room in center with allow list -->
+<rect class="p-room-host" x="202" y="10" width="192" height="302" rx="14"/>
+<use href="#cast-host" x="256" y="24" width="84" height="107"/>
+<text class="p-mid" x="298" y="152">The host</text>
+<rect class="p-pill" x="214" y="170" width="168" height="62" rx="10"/>
+<text class="p-mid" x="298" y="194">Allowed:</text>
+<text class="p-mid p-code p-answer" x="298" y="218">example.com</text>
+
+<!-- Allowed server (top right) -->
+<use href="#cast-globe" x="492" y="34" width="66" height="66"/>
+<text class="p-mid p-code" x="525" y="122">example.com</text>
+
+<!-- Top flow: allowed -->
+<path class="p-line-ask" d="M122 76H196" marker-end="url(#cast-to-host)"/>
+<path class="p-line-answer" d="M398 64H482" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M484 88H400" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M196 94H124" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-answer" x="441" y="52">sends</text>
+
+<!-- Blocked server (bottom right, faded) -->
+<g class="p-dim">
+<use href="#cast-globe" x="492" y="196" width="66" height="66"/>
+</g>
+<text class="p-mid p-code p-quiet" x="525" y="284">other.test</text>
+
+<!-- Bottom flow: blocked with HttpNotAllowed -->
+<path class="p-line-ask" d="M122 212H196" marker-end="url(#cast-to-host)"/>
+<path class="p-line-quiet p-dash" d="M398 226H442"/>
+<path class="p-line-ask" d="M434 214L454 238M454 214L434 238"/>
+<rect class="p-pill-ask" x="208" y="260" width="180" height="34" rx="10"/>
+<text class="p-mid p-code p-ask" x="298" y="283">HttpNotAllowed</text>
+</svg>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 326">
+<!-- Function card with three service sockets from needs -->
+<rect class="p-shadow" x="24" y="14" width="556" height="122" rx="14"/>
+<rect class="p-room-host" x="20" y="10" width="556" height="122" rx="14"/>
+<path class="p-shine-soft" d="M34 12H562Q574 12 574 24V30H22V24Q22 12 34 12Z"/>
+<use href="#cast-host" x="34" y="20" width="76" height="97"/>
+<text x="124" y="42">Your function</text>
+<text class="p-code p-quiet" x="260" y="42">needs { .. }</text>
+
+<!-- Three empty sockets -->
+<rect class="p-card p-dash" x="124" y="58" width="146" height="54" rx="10"/>
+<rect class="p-line-quiet p-dash" x="124" y="58" width="146" height="54" rx="10"/>
+<text class="p-mid p-code" x="197" y="91">Wasmtime</text>
+
+<rect class="p-card p-dash" x="284" y="58" width="132" height="54" rx="10"/>
+<rect class="p-line-quiet p-dash" x="284" y="58" width="132" height="54" rx="10"/>
+<text class="p-mid p-code" x="350" y="91">Http</text>
+
+<rect class="p-card p-dash" x="430" y="58" width="130" height="54" rx="10"/>
+<rect class="p-line-quiet p-dash" x="430" y="58" width="130" height="54" rx="10"/>
+<text class="p-mid p-code" x="495" y="91">Log</text>
+
+<!-- Arrows from main's provide -->
+<path class="p-line-answer" d="M197 186V118" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M350 186V118" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M495 186V118" marker-end="url(#cast-to-plugin)"/>
+
+<!-- Program row: extism.Live + std.Log.Null -->
+<text x="20" y="218">Program</text>
+<rect class="p-shadow" x="128" y="190" width="292" height="50" rx="10"/>
+<rect class="p-answer-mid" x="124" y="186" width="292" height="50" rx="10"/>
+<path class="p-shine-soft" d="M134 188H406Q414 188 414 196V202H126V196Q126 188 134 188Z"/>
+<text class="p-mid p-code p-on-answer" x="270" y="217">extism.Live</text>
+
+<rect class="p-shadow" x="434" y="190" width="144" height="50" rx="10"/>
+<rect class="p-answer-mid" x="430" y="186" width="144" height="50" rx="10"/>
+<path class="p-shine-soft" d="M440 188H564Q572 188 572 196V202H432V196Q432 188 440 188Z"/>
+<text class="p-mid p-code p-on-answer" x="502" y="217">Log.Null</text>
+
+<!-- Test row: alternative providers -->
+<text x="20" y="290">A test</text>
+<rect class="p-shadow" x="128" y="262" width="146" height="50" rx="10"/>
+<rect class="p-room-plain" x="124" y="258" width="146" height="50" rx="10"/>
+<text class="p-mid p-code" x="197" y="289">Wasmtime</text>
+
+<rect class="p-shadow" x="288" y="262" width="132" height="50" rx="10"/>
+<rect class="p-room-plain" x="284" y="258" width="132" height="50" rx="10"/>
+<text class="p-mid" x="350" y="289">Fake Http</text>
+
+<rect class="p-shadow" x="434" y="262" width="144" height="50" rx="10"/>
+<rect class="p-room-plain" x="430" y="258" width="144" height="50" rx="10"/>
+<text class="p-mid" x="502" y="289">Test Log</text>
+</svg>

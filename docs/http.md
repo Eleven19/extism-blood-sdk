@@ -38,6 +38,10 @@ publishes, get a page.
 
 ## Allow servers
 
+![A plug-in sends two server requests through the wall to the host, which has an allow list containing only example.com. The
+host sends the request to example.com and returns the answer. The host blocks the request to other.test with HttpNotAllowed,
+and sends nothing to other.test or back to the plug-in.](pictures/allowed-hosts.svg)
+
 [`with_allowed_host`](reference.md#manifestwith_allowed_host) allows one server, or a pattern. In a pattern, `*` stands for any text and
 `?` for one character:
 

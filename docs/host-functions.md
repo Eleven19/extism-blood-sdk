@@ -10,6 +10,9 @@ text in capital letters:
 ```blood examples/loud/loud.blood#Voice,Capitals,louder
 ```
 
+![The plug-in loud sends shout("hello") through a gap in the wall to the closure inside the host. The closure calls its Voice
+service, Capitals, and the host sends "HELLO" back through the wall to the plug-in.](pictures/closure.svg)
+
 1. [`HostFn.block`](reference.md#hostfnblock) says that the plug-in can import `shout`. A plug-in that imports a function which is not
    in the list does not load.
 2. [`call_with`](reference.md#plugincall_with) calls the plug-in. Each time that it calls `shout`, the closure runs.

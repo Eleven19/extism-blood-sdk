@@ -22,6 +22,10 @@ A Blood function cannot use a plug-in in secret. Its type lists each service tha
 
 At the start of the program, `provide` selects the code behind each service:
 
+![A function has three empty places from its needs: Wasmtime, Http and Log. At the start of a program, extism.Live fills Wasmtime
+and Http, and Log.Null fills Log. A test can fill the same places with Wasmtime, a fake Http client and a test
+log.](pictures/provide.svg)
+
 ```blood docs/programs/start.blood#main
 ```
 

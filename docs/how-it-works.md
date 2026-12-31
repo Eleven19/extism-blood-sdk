@@ -25,6 +25,11 @@ Each plug-in has one worker thread. Your program and the worker take turns, and 
 5. The worker writes the answer into a new block, and the plug-in continues.
 6. At the end, your program gets the output or the failure.
 
+![Two lanes across six numbered steps, with no wall: your program on top and the worker thread below. In step 1 your program
+calls and sleeps while the worker wakes up in step 2 and runs the plug-in. In step 3 the plug-in asks the host and the worker
+sleeps. In step 4 your program runs the closure, then sleeps in step 5 while the worker finishes. In step 6 your program wakes
+up with the result.](pictures/turns.svg)
+
 This is why a [host function](host-functions.md) can be a closure. Blood cannot give services to a function that C calls. With
 turns, C never calls Blood.
 

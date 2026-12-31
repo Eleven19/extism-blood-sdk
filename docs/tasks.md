@@ -6,6 +6,9 @@ One plug-in runs one call at a time. To run calls at the same time, open more pl
 
 Each task opens a plug-in of its own:
 
+![Two cases side by side. Left: Task 1 calls Plug-in 1 and Task 2 calls Plug-in 2 at the same time. Right: Task 1 and Task 2
+both try to call one plug-in, and the compiler refuses the second mut use.](pictures/tasks.svg)
+
 ```blood docs/snippets/tasks.blood#Failed,count_alone,count_both
 ```
 

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 310">
+<!-- Room shadows -->
+<rect class="p-shadow" x="10" y="14" width="214" height="286" rx="14"/>
+<rect class="p-shadow" x="424" y="14" width="170" height="286" rx="14"/>
+
+<!-- Host room with closure and Voice service -->
+<rect class="p-room-host" x="6" y="10" width="214" height="286" rx="14"/>
+<path class="p-shine-soft" d="M20 12H206Q218 12 218 24V30H8V24Q8 12 20 12Z"/>
+<use href="#cast-host" x="18" y="34" width="84" height="107"/>
+<text class="p-mid" x="60" y="160">Host</text>
+
+<!-- Closure box inside host -->
+<rect class="p-shadow" x="108" y="54" width="100" height="72" rx="10"/>
+<rect class="p-card" x="105" y="50" width="100" height="72" rx="10"/>
+<rect class="p-line-answer" x="105" y="50" width="100" height="72" rx="10"/>
+<text class="p-mid" x="155" y="81">Closure</text>
+<text class="p-mid p-code p-quiet" x="155" y="106">shout</text>
+
+<!-- Voice service box inside host -->
+<path class="p-line-answer" d="M155 126V182" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-shadow" x="48" y="192" width="154" height="82" rx="10"/>
+<rect class="p-answer-mid" x="44" y="188" width="154" height="82" rx="10"/>
+<path class="p-shine-soft" d="M54 190H188Q196 190 196 198V204H46V198Q46 190 54 190Z"/>
+<text class="p-mid p-code p-on-answer" x="121" y="220">Voice</text>
+<text class="p-mid p-code p-on-answer" x="121" y="248">Capitals</text>
+
+<!-- Plug-in room -->
+<rect class="p-room-plug" x="420" y="10" width="170" height="286" rx="14"/>
+<path class="p-shine-soft" d="M432 12H576Q588 12 588 24V30H426V24Q426 12 432 12Z"/>
+<use href="#cast-plugin" x="462" y="76" width="96" height="122"/>
+<text class="p-mid p-code" x="510" y="232">loud</text>
+
+<!-- Beveled wall with two hatches -->
+<rect class="p-wall-fill" x="415" y="10" width="11" height="58" rx="3"/>
+<rect class="p-wall-hi" x="416" y="11" width="3" height="56" rx="1.5"/>
+<rect class="p-wall-lo" x="413" y="66" width="15" height="4" rx="1.5"/>
+<rect class="p-wall-lo" x="413" y="96" width="15" height="4" rx="1.5"/>
+<rect class="p-wall-fill" x="415" y="98" width="11" height="48" rx="2"/>
+<rect class="p-wall-hi" x="416" y="99" width="3" height="46" rx="1.5"/>
+<rect class="p-wall-lo" x="413" y="144" width="15" height="4" rx="1.5"/>
+<rect class="p-wall-lo" x="413" y="174" width="15" height="4" rx="1.5"/>
+<rect class="p-wall-fill" x="415" y="176" width="11" height="120" rx="3"/>
+<rect class="p-wall-hi" x="416" y="177" width="3" height="118" rx="1.5"/>
+
+<!-- Request: shout("hello") -->
+<rect class="p-pill" x="230" y="42" width="176" height="30" rx="15"/>
+<text class="p-mid p-code p-ask" x="318" y="62">shout("hello")</text>
+<path class="p-line-ask" d="M454 84H214" marker-end="url(#cast-to-host)"/>
+
+<!-- Answer: "HELLO" -->
+<rect class="p-pill" x="256" y="120" width="124" height="30" rx="15"/>
+<text class="p-mid p-code p-answer" x="318" y="140">"HELLO"</text>
+<path class="p-line-answer" d="M222 162H452" marker-end="url(#cast-to-plugin)"/>
+</svg>
