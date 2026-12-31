@@ -1,0 +1,17 @@
+namespace videos
+
+// There is no inventory here, so `book` compiles only if it does not hold a unit.
+test "books a video, and gives a code" {
+    provide { market.pdk.Payments.Fake({ move c => market.api.Paid.Ok { receipt: "visa-${c.cents}" } }) } {
+        let booking = book(market.api.Order { offer: "night-tide", count: 1, customer: "Ada" })?
+        assert booking == market.api.Booking { text: "Night Tide, 1 night. Your code is VIDEOS-visa-400", receipt: "visa-400" }
+    }
+}
+
+test "knows only its own offers" {
+    provide { market.pdk.Payments.Fake({ move _c => market.api.Paid.Unavailable }) } {
+        let booking: Result<market.api.Booking, market.pdk.NotBooked> =
+            try book(market.api.Order { offer: "other", count: 1, customer: "Ada" })
+        assert booking == Result.Err(market.pdk.NotBooked.NoOffer)
+    }
+}

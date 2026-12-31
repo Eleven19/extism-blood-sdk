@@ -1,0 +1,22 @@
+/// Rents videos by the night. Many people can see one video, so there is no stock.
+namespace videos
+
+fn offers() -> Vec<market.api.Offer> {
+    [market.api.Offer { id: "night-tide", title: "Night Tide", cents: 400, unit: "night" }]
+}
+
+fn book(order: market.api.Order) -> market.api.Booking needs { market.pdk.Payments } fails { market.pdk.NotBooked } {
+    let offer = market.pdk.find_offer(offers(), order.offer)?
+    let what = "${offer.title}, ${market.pdk.amount(order.count, offer.unit)}"
+    let receipt = market.pdk.charge(offer, order.count, what)?
+    market.api.Booking { text: "$what. Your code is VIDEOS-$receipt", receipt }
+}
+
+@export("register")
+pub fn export_register() -> i32 { provide { market.pdk.Live } { market.pdk.run_register("videos", "Videos") } }
+
+@export("offers")
+pub fn export_offers() -> i32 { provide { market.pdk.Live } { market.pdk.run_offers(offers()) } }
+
+@export("book")
+pub fn export_book() -> i32 { provide { market.pdk.Live } { market.pdk.run_book({ order => try book(order) }) } }

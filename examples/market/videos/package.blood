@@ -1,0 +1,7 @@
+/// A plug-in that rents videos by the night. It has no limit of units.
+Package {
+    name: "videos"
+    caps: []
+    deps: [Dep { name: "market.api", caps: [] }, Dep { name: "market.pdk", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["register", "offers", "book"] }
+}

@@ -1,0 +1,29 @@
+/// Rents jet skis by the hour, to people with a licence.
+namespace jetskis
+
+fn offers() -> Vec<market.api.Offer> {
+    [market.api.Offer {
+        id: "sport", title: "Sport jet ski", cents: 9000, unit: "hour", stock: .Some(1)
+        needs: [market.api.Need { name: "licence", example: "NO-123" }]
+    }]
+}
+
+fn book(order: market.api.Order) -> market.api.Booking
+    needs { market.pdk.Inventory, market.pdk.Payments } fails { market.pdk.NotBooked }
+{
+    let offer = market.pdk.find_offer(offers(), order.offer)?
+    if (order.fields.lookup("licence") ?? "").is_empty() { fail .Refused { reason: "a licence is necessary" } }
+    let text = "${offer.title}, ${market.pdk.amount(order.count, offer.unit)}"
+    market.pdk.hold(offer)?
+    let receipt = market.pdk.charge(offer, order.count, text)?
+    market.api.Booking { text, receipt }
+}
+
+@export("register")
+pub fn export_register() -> i32 { provide { market.pdk.Live } { market.pdk.run_register("jetskis", "Jet skis") } }
+
+@export("offers")
+pub fn export_offers() -> i32 { provide { market.pdk.Live } { market.pdk.run_offers(offers()) } }
+
+@export("book")
+pub fn export_book() -> i32 { provide { market.pdk.Live } { market.pdk.run_book({ order => try book(order) }) } }

@@ -1,5 +1,5 @@
 Workspace {
-    members: ["core", "http", "examples/greet", "examples/loud", "examples/relay", "examples/hello/plugin", "examples/hello/host", "examples/market/api", "examples/market/pdk", "acceptance", "docs/snippets", "docs/programs"]
+    members: ["core", "http", "examples/greet", "examples/loud", "examples/relay", "examples/hello/plugin", "examples/hello/host", "examples/market/api", "examples/market/pdk", "examples/market/sailboats", "examples/market/jetskis", "examples/market/videos", "acceptance", "docs/snippets", "docs/programs"]
     toolchain: "0.0.28"
     grants: [
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }

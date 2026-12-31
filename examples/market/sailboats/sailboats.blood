@@ -1,0 +1,36 @@
+/// Rents sailboats by the day.
+namespace sailboats
+
+fn offers() -> Vec<market.api.Offer> {
+    [
+        market.api.Offer { id: "day-sailer", title: "Day sailer, 6 m", cents: 25000, unit: "day", stock: .Some(2) }
+        market.api.Offer { id: "cruiser", title: "Cruiser, 11 m", cents: 90000, unit: "day", stock: .Some(1) }
+    ]
+}
+
+fn book(order: market.api.Order) -> market.api.Booking
+    needs { market.pdk.Inventory, market.pdk.Payments } fails { market.pdk.NotBooked }
+{
+    let offer = market.pdk.find_offer(offers(), order.offer)?
+    let text = "${offer.title}, ${market.pdk.amount(order.count, offer.unit)}"
+    market.pdk.hold(offer)?
+    let receipt = market.pdk.charge(offer, order.count, text)?
+    market.api.Booking { text, receipt }
+}
+
+fn terms(id: str) -> str fails { market.pdk.NotBooked } {
+    let offer = market.pdk.find_offer(offers(), id)?
+    "${offer.title}: bring a sailing licence, and come back before sunset."
+}
+
+@export("register")
+pub fn export_register() -> i32 { provide { market.pdk.Live } { market.pdk.run_register("sailboats", "Sailboats") } }
+
+@export("offers")
+pub fn export_offers() -> i32 { provide { market.pdk.Live } { market.pdk.run_offers(offers()) } }
+
+@export("book")
+pub fn export_book() -> i32 { provide { market.pdk.Live } { market.pdk.run_book({ order => try book(order) }) } }
+
+@export("terms")
+pub fn export_terms() -> i32 { provide { market.pdk.Live } { market.pdk.run_terms({ id => try terms(id) }) } }

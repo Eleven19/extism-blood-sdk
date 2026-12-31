@@ -1,0 +1,24 @@
+namespace jetskis
+
+priv fn order(licence: str) -> market.api.Order {
+    let fields: Map<str, str> = Map.new()
+    fields.insert("licence", licence.clone())
+    market.api.Order { offer: "sport", count: 2, customer: "Ada", fields }
+}
+
+test "books a jet ski" {
+    provide { market.pdk.Inventory.Fake(market.api.Held.Ok), market.pdk.Payments.Fake({ move c => market.api.Paid.Ok { receipt: "r-${c.cents}" } }) } {
+        assert book(order("NO-123"))? == market.api.Booking { text: "Sport jet ski, 2 hours", receipt: "r-18000" }
+    }
+}
+
+test "does not hold a unit without a licence" {
+    // If `book` holds a unit first, it fails with a different reason.
+    provide { market.pdk.Inventory.Fake(market.api.Held.None), market.pdk.Payments.Fake({ move _c => market.api.Paid.Unavailable }) } {
+        let empty: Result<market.api.Booking, market.pdk.NotBooked> = try book(order(""))
+        assert empty == Result.Err(market.pdk.NotBooked.Refused { reason: "a licence is necessary" })
+        let missing: Result<market.api.Booking, market.pdk.NotBooked> =
+            try book(market.api.Order { offer: "sport", count: 2, customer: "Ada" })
+        assert missing == Result.Err(market.pdk.NotBooked.Refused { reason: "a licence is necessary" })
+    }
+}

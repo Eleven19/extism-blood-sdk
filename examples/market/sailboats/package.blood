@@ -1,0 +1,7 @@
+/// A plug-in that rents sailboats by the day.
+Package {
+    name: "sailboats"
+    caps: []
+    deps: [Dep { name: "market.api", caps: [] }, Dep { name: "market.pdk", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["register", "offers", "book", "terms"] }
+}

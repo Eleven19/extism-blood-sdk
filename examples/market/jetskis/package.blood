@@ -1,0 +1,7 @@
+/// A plug-in that rents jet skis by the hour, to people with a licence.
+Package {
+    name: "jetskis"
+    caps: []
+    deps: [Dep { name: "market.api", caps: [] }, Dep { name: "market.pdk", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["register", "offers", "book"] }
+}

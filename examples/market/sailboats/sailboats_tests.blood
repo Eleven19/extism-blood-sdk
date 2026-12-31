@@ -1,0 +1,40 @@
+namespace sailboats
+
+priv fn order(offer: str, count: u64) -> market.api.Order { market.api.Order { offer: offer.clone(), count, customer: "Ada" } }
+
+/// Accepts each payment, and puts the price into the receipt.
+layer Pays: market.pdk.Payments {
+    fn charge(charge: market.api.Charge) -> market.api.Paid { .Ok { receipt: "r-${charge.cents}" } }
+}
+
+test "books a boat" {
+    provide { market.pdk.Inventory.Fake(market.api.Held.Ok), Pays } {
+        assert book(order("day-sailer", 2))? == market.api.Booking { text: "Day sailer, 6 m, 2 days", receipt: "r-50000" }
+        assert book(order("cruiser", 1))? == market.api.Booking { text: "Cruiser, 11 m, 1 day", receipt: "r-90000" }
+    }
+}
+
+test "does not charge without a unit" {
+    // If `book` asks for the money first, it fails with a different reason.
+    provide { market.pdk.Inventory.Fake(market.api.Held.None), market.pdk.Payments.Fake({ move _c => market.api.Paid.Unavailable }) } {
+        let booking: Result<market.api.Booking, market.pdk.NotBooked> = try book(order("day-sailer", 2))
+        assert booking == Result.Err(market.pdk.NotBooked.NoneFree)
+    }
+}
+
+test "gives the reason of a declined payment" {
+    provide { market.pdk.Inventory.Fake(market.api.Held.Ok), market.pdk.Payments.Fake({ move _c => market.api.Paid.Declined { reason: "no money" } }) } {
+        let booking: Result<market.api.Booking, market.pdk.NotBooked> = try book(order("day-sailer", 2))
+        assert booking == Result.Err(market.pdk.NotBooked.Refused { reason: "no money" })
+    }
+}
+
+test "knows only its own offers" {
+    provide { market.pdk.Inventory.Fake(market.api.Held.Ok), Pays } {
+        let booking: Result<market.api.Booking, market.pdk.NotBooked> = try book(order("submarine", 1))
+        assert booking == Result.Err(market.pdk.NotBooked.NoOffer)
+    }
+    assert terms("cruiser")?.contains("sailing licence")
+    let none: Result<str, market.pdk.NotBooked> = try terms("submarine")
+    assert none == Result.Err(market.pdk.NotBooked.NoOffer)
+}
