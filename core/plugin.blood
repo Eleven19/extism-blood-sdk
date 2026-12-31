@@ -19,6 +19,7 @@ pub linear struct Plugin {
 pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plugin
     needs { Wasmtime } fails { LoadError }
 {
+    check_hash(manifest)?
     let max_pages: i64 = match manifest.max_pages { .Some(pages) => pages.to_i64(), .None => -1 }
     // For Wasmtime, 0 is no limit. A limit of 0 ms is the shortest one.
     let timeout_ms: u64 = match manifest.timeout_ms { .Some(ms) => std.num.max<u64>(ms, 1), .None => 0 }
@@ -27,6 +28,12 @@ pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plug
     define_all(raw, functions)?
     if !Wasmtime.load(raw, manifest.wasm) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
     Plugin { raw, state: state_of(move manifest), functions, timeout_ms }
+}
+
+priv fn check_hash(manifest: Manifest) fails { LoadError } {
+    let expected = manifest.hash ?? return
+    let actual = std.enc.hex_str(std.crypto.sha256(manifest.wasm))
+    if std.text.ascii_lower_str(expected) != actual { fail LoadError.BadHash { expected: expected.clone(), actual } }
 }
 
 /// Stops the plug-in and frees its memory.

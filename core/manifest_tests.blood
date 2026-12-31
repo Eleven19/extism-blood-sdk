@@ -1,0 +1,102 @@
+/// The manifest in JSON.
+namespace extism
+
+/// Why `json` is not a manifest, or "" if it is one.
+priv fn refusal(json: str) -> str {
+    provide { std.sys.MemFs } {
+        let _ = Manifest.from_json(json) catch {
+            LoadError.BadManifest { .. } => return "bad"
+            LoadError.Unsupported { what } => return what
+            LoadError.Invalid { message } => return message
+            LoadError.BadHash { expected, .. } => return expected
+            std.sys.IoError { .. } => return "no file"
+        }
+        ""
+    }
+}
+
+test "reads all fields" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/a.wasm", "wasm")?
+        let m = Manifest.from_json(r#"{
+            "wasm": [{"path": "/a.wasm", "name": "main", "hash": "00ff"}],
+            "memory": {"max_pages": 7, "max_http_response_bytes": 9, "max_var_bytes": 0},
+            "config": {"greeting": "Hi"},
+            "allowed_hosts": ["*.a.test"],
+            "allowed_paths": {},
+            "timeout_ms": 20
+        }"#)?
+        let want = Manifest.new(std.bytes.of_str("wasm")).with_config("greeting", "Hi")
+        want.name = .Some("main")
+        want.hash = .Some("00ff")
+        want.max_pages = .Some(7)
+        want.max_http_response_bytes = 9
+        want.max_var_bytes = 0
+        want.allowed_hosts = ["*.a.test"]
+        want.timeout_ms = .Some(20)
+        assert m == want
+    }
+}
+
+test "uses the defaults" {
+    provide { std.sys.MemFs } {
+        let short = Manifest.from_json(r#"{"wasm": [{"data": "d2FzbQ=="}]}"#)?
+        assert short == Manifest.new(std.bytes.of_str("wasm"))
+        assert short.max_var_bytes == 1_048_576 && short.max_http_response_bytes == 52_428_800
+        // The Rust SDK writes null for what is not there.
+        let long = Manifest.from_json(r#"{
+            "wasm": [{"data": "d2FzbQ==", "name": null, "hash": null}],
+            "memory": {"max_pages": null, "max_http_response_bytes": null, "max_var_bytes": null},
+            "config": {}, "allowed_hosts": null, "allowed_paths": null, "timeout_ms": null
+        }"#)?
+        assert long == short
+    }
+}
+
+test "refuses what is not known" {
+    assert refusal(r#"{"wsm": []}"#) == "bad"
+    assert refusal(r#"{"wasm": [{"data": "d2FzbQ==", "hsh": "00"}]}"#) == "bad"
+    assert refusal(r#"{"wasm": [{"data": "d2FzbQ=="}], "memory": {"max": 1}}"#) == "bad"
+    assert refusal("{") == "bad"
+}
+
+test "refuses what this version cannot do" {
+    assert refusal(r#"{"wasm": [{"url": "https://a.test/a.wasm", "method": "GET", "headers": {"a": "b"}}]}"#) == "a module from a URL"
+    assert refusal(r#"{"wasm": [{"data": "d2FzbQ=="}, {"data": "d2FzbQ=="}]}"#) == "more than one module"
+    assert refusal(r#"{"wasm": [{"data": "d2FzbQ=="}], "allowed_paths": {"a": "b"}}"#) == "allowed_paths"
+}
+
+test "needs one source for the module" {
+    assert refusal(r#"{}"#) == "bad"
+    assert refusal(r#"{"wasm": []}"#) == "bad"
+    assert refusal(r#"{"wasm": [{"name": "main"}]}"#) == "bad"
+    assert refusal(r#"{"wasm": [{"path": "/a.wasm", "data": "d2FzbQ=="}]}"#) == "bad"
+    assert refusal(r#"{"wasm": [{"data": "not base64"}]}"#) == "bad"
+}
+
+test "gives the error of the file system" {
+    provide { std.sys.MemFs } {
+        let missing = try { let _ = Manifest.from_json(r#"{"wasm": [{"path": "/none.wasm"}]}"#)?; false } catch {
+            std.sys.IoError { kind, .. } => kind == .NotFound
+            _ => ?
+        }
+        assert missing
+    }
+}
+
+test "checks the hash" {
+    provide { std.Log.Null, Live } {
+        let hash = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(EDGE)))
+        let good = Plugin.open(Manifest.new(std.bytes.of_str(EDGE)).with_hash(std.text.ascii_upper_str(hash)), [])?
+        good.close()
+        let bad = Plugin.open(Manifest.new(std.bytes.of_str(EDGE)).with_hash("00ff"), []) catch {
+            LoadError.BadHash { expected, actual } => {
+                assert expected == "00ff" && actual == hash
+                return
+            }
+            _ => ?
+        }
+        bad.close()
+        assert false
+    }
+}

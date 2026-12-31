@@ -6,6 +6,10 @@ namespace extism
 pub struct Manifest {
     /// The module, in the binary format or the text format of Wasm.
     pub wasm: Vec<u8>
+    /// The name of the module. It has no effect.
+    pub name: Option<str> = .None
+    /// The SHA-256 that the module must have, in hexadecimal.
+    pub hash: Option<str> = .None
     /// What the plug-in can read as its config.
     pub config: Map<str, str> = Map.new<str, str>()
     /// The limit for all variables together. Each one counts its key, its value and 48 bytes.
@@ -14,6 +18,10 @@ pub struct Manifest {
     pub timeout_ms: Option<u64> = .None
     /// The limit for each memory of the plug-in, in pages of 64 KiB. Extism's own memory has the same limit.
     pub max_pages: Option<u32> = .None
+    /// The hosts that the plug-in can send HTTP requests to. In a pattern, `*` and `?` stand for any text and one character.
+    pub allowed_hosts: Vec<str> = []
+    /// The limit for the body of one HTTP response.
+    pub max_http_response_bytes: u64 = 52_428_800
 }
 
 /// A manifest with a module, and without config.
@@ -22,6 +30,36 @@ pub fn Manifest.new(move wasm: Vec<u8>) -> Manifest { Manifest { wasm } }
 /// A manifest with the module in the file at `path`.
 pub fn Manifest.file(path: str) -> Manifest needs { std.sys.Fs } fails { std.sys.IoError } {
     Manifest.new(std.sys.Fs.read(path)?)
+}
+
+/// A manifest in the JSON form of Extism, with one module in `path` or `data`.
+///
+/// A path is relative to the current folder of the program. Unknown fields are an error.
+pub fn Manifest.from_json(json: str) -> Manifest needs { std.sys.Fs } fails { LoadError, std.sys.IoError } {
+    let m = std.json.decode<ManifestJson>(json) catch { bad => fail LoadError.BadManifest { message: "$bad" } }
+    if m.wasm.len() > 1 { fail LoadError.Unsupported { what: "more than one module" } }
+    if m.allowed_paths is .Some(paths) && !paths.is_empty() { fail LoadError.Unsupported { what: "allowed_paths" } }
+    let source = m.wasm.pop() ?? fail LoadError.BadManifest { message: "there is no module" }
+    if source.url.is_some() { fail LoadError.Unsupported { what: "a module from a URL" } }
+    let wasm = match (source.path, source.data) {
+        (.Some(path), .None) => std.sys.Fs.read(path)?
+        (.None, .Some(data)) => std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard) catch {
+            bad => fail LoadError.BadManifest { message: "the data is not base64: $bad" }
+        }
+        _ => fail LoadError.BadManifest { message: "a module needs path or data" }
+    }
+    let out = Manifest { wasm, name: source.name, hash: source.hash, config: m.config, max_pages: m.memory.max_pages }
+    out.allowed_hosts = m.allowed_hosts ?? []
+    out.timeout_ms = m.timeout_ms
+    out.max_var_bytes = m.memory.max_var_bytes ?? out.max_var_bytes
+    out.max_http_response_bytes = m.memory.max_http_response_bytes ?? out.max_http_response_bytes
+    out
+}
+
+/// Refuses the module if its SHA-256 is not `sha256`, in hexadecimal.
+pub fn Manifest.with_hash(move m: Manifest, sha256: str) -> Manifest {
+    m.hash = .Some(sha256.clone())
+    m
 }
 
 /// Adds one value to the config. For Extism, an empty value is the same as no value.
@@ -46,4 +84,35 @@ pub fn Manifest.with_timeout_ms(move m: Manifest, ms: u64) -> Manifest {
 pub fn Manifest.with_max_pages(move m: Manifest, pages: u32) -> Manifest {
     m.max_pages = .Some(pages)
     m
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct ManifestJson {
+    priv wasm: Vec<ModuleJson> = []
+    priv memory: MemoryJson = MemoryJson {}
+    priv config: Map<str, str> = Map.new<str, str>()
+    priv allowed_hosts: Option<Vec<str>>
+    priv allowed_paths: Option<Map<str, str>>
+    priv timeout_ms: Option<u64>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct ModuleJson {
+    priv path: Option<str>
+    priv data: Option<str>
+    priv url: Option<str>
+    priv method: Option<str>
+    priv headers: Option<Map<str, str>>
+    priv name: Option<str>
+    priv hash: Option<str>
+}
+
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields)
+priv struct MemoryJson {
+    priv max_pages: Option<u32> = .None
+    priv max_http_response_bytes: Option<u64> = .None
+    priv max_var_bytes: Option<u64> = .None
 }
