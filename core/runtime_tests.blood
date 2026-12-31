@@ -1,0 +1,163 @@
+namespace extism
+
+test "fuel resets after each call and exhaustion" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge().with_timeout_ms(3000).with_fuel(50_000), [])?
+        defer Plugin.close(move p)
+        for _ in 0..2 {
+            let spin: Result<str, CallError> = try p.call_text("spin", "")
+            assert spin == Result.Err(CallError.OutOfFuel)
+            assert p.fuel_consumed() == .Some(50_000)
+            assert p.call_text("echo", "again")? == "again"
+            let used = p.fuel_consumed() ?? 0
+            assert used > 0 && used < 50_000
+        }
+    }
+}
+
+test "fuel covers module start and permits a separate initialization budget" {
+    provide { Live, std.Log.Null } {
+        let text = r#"(module (func $init (loop $l (br $l))) (start $init) (func (export "run")))"#
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(text)).with_timeout_ms(1000).with_fuel(100_000).with_initialization_fuel(500), [])?
+        defer Plugin.close(move p)
+        let start: Result<str, CallError> = try p.call_text("run", "")
+        assert start == Result.Err(CallError.OutOfFuel)
+        let linked = Plugin.open(edge().with_timeout_ms(1000).with_fuel(100_000).with_module("loop", std.bytes.of_str(text)), [])?
+        defer Plugin.close(move linked)
+        let failed: Result<str, CallError> = try linked.call_text("echo", "")
+        assert failed == Result.Err(CallError.OutOfFuel)
+        let zero = Plugin.open(edge().with_fuel(0), [])?
+        defer Plugin.close(move zero)
+        let echo: Result<str, CallError> = try zero.call_text("echo", "")
+        assert echo == Result.Err(CallError.OutOfFuel)
+    }
+}
+
+test "cancel a running call from another task and keep the handle after close" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let p = Plugin.open(edge().with_timeout_ms(3000), [])?
+        let h = p.cancel_handle()
+        defer CancelHandle.close(move h)
+        let token = h.token()
+        assert !token.cancel()
+        scope {
+            let stop = fork {
+                let from = std.sys.Clock.now()
+                let stopped = false
+                while !stopped && std.sys.Clock.now() - from < 2_000_000_000 { stopped = token.cancel() }
+                stopped
+            }
+            let spin: Result<str, CallError> = try p.call_text("spin", "")
+            assert stop.join_ok()
+            assert spin == Result.Err(CallError.Cancelled)
+        }
+        let after: Result<str, CallError> = try p.call_text("echo", "again")
+        p.close()
+        assert after == Result.Ok("again")
+        assert !token.cancel()
+    }
+}
+
+test "cancelling one instance lets another on the same engine continue" {
+    provide { Live, std.Log.Null } {
+        let c = CompiledPlugin.new(Manifest.new(std.bytes.of_str(SHOUT)))?
+        defer CompiledPlugin.close(move c)
+        let a = c.instantiate([HostFn.block("shout")])?
+        defer Plugin.close(move a)
+        let b = c.instantiate([HostFn.block("shout")])?
+        defer Plugin.close(move b)
+        let h = a.cancel_handle()
+        defer CancelHandle.close(move h)
+        let token = h.token()
+        let inner = ""
+        let result: Result<Vec<u8>, CallError> = try a.call_with("run", [], { _a =>
+            let out = b.call_with("run", [], { _b =>
+                assert token.cancel()
+                "still running"
+            })?
+            inner = std.text.from_utf8_lossy(out)
+            "cancelled"
+        })
+        assert result == Result.Err(CallError.Cancelled)
+        assert inner == "still running"
+    }
+}
+
+test "compiled instances share code and keep separate memories" {
+    provide { Live, std.Log.Null } {
+        let c = CompiledPlugin.new(edge())?
+        let a = c.instantiate([]) catch { e => { c.close(); fail e } }
+        defer Plugin.close(move a)
+        let b = c.instantiate([]) catch { e => { c.close(); fail e } }
+        c.close()
+        defer Plugin.close(move b)
+        let first: Result<str, CallError> = try a.call_text("count", "")
+        let next: Result<str, CallError> = try a.call_text("count", "")
+        let other: Result<str, CallError> = try b.call_text("count", "")
+        assert first == other && first != next
+        assert a.fuel_consumed() == .None
+    }
+}
+
+test "linked modules resolve dependencies in any order and restart after traps" {
+    let main = r#"(module
+      (import "middle" "run" (func $run (result i32)))
+      (func (export "call") (result i32) (call $run))
+      (func (export "bad") unreachable))"#
+    let middle = r#"(module (import "leaf" "value" (func $value (result i32))) (export "run" (func $value)))"#
+    let leaf = r#"(module (global $n (mut i32) (i32.const 0))
+      (func (export "value") (result i32) (global.set $n (i32.add (global.get $n) (i32.const 1))) (global.get $n)))"#
+    provide { Live, std.Log.Null, std.sys.MemFs } {
+        std.sys.write_text("main.wasm", main)?
+        std.sys.write_text("middle.wasm", middle)?
+        std.sys.write_text("leaf.wasm", leaf)?
+        let m = Manifest.from_json(r#"{"wasm":[{"name":"main","path":"main.wasm"},
+            {"name":"leaf","path":"leaf.wasm"},{"name":"middle","path":"middle.wasm"}]}"#)?
+        let c = CompiledPlugin.new(move m)?
+        defer CompiledPlugin.close(move c)
+        let p = c.instantiate([])?
+        defer Plugin.close(move p)
+        for _ in 0..2 {
+            let result: Result<str, CallError> = try p.call_text("call", "")
+            assert result is .Err(CallError.Plugin { code: 1, .. })
+            let trap: Result<str, CallError> = try p.call_text("bad", "")
+            assert trap is .Err(CallError.Trap { .. })
+        }
+    }
+}
+
+priv fn reject(move m: Manifest) -> Result<(), LoadError> needs { Wasmtime } {
+    try {
+        let p = Plugin.open(move m, [])?
+        p.close()
+    }
+}
+
+test "linked modules cannot import kernel memory or form cycles" {
+    provide { Live } {
+        let bad = r#"(module (import "extism:host/env" "memory" (memory 1)))"#
+        assert reject(edge().with_module("bad", std.bytes.of_str(bad))) is .Err(LoadError.Invalid { .. })
+        let wrong = r#"(module (import "dep" "empty" (func (result i32))))"#
+        assert reject(Manifest.new(std.bytes.of_str(wrong)).with_module("dep", std.bytes.of_str(SMALL))) is .Err(LoadError.Invalid { .. })
+        let cycle = r#"(module (import "self" "f" (func $f)) (export "f" (func $f)))"#
+        assert reject(edge().with_module("self", std.bytes.of_str(cycle))) is .Err(LoadError.Invalid { .. })
+        let m = edge()
+        m.modules.push(Module { name: "a", wasm: std.bytes.of_str(SMALL), hash: .Some("00") })
+        assert reject(move m) is .Err(LoadError.BadHash { .. })
+    }
+}
+
+test "module downloads need separate permission and check the status" {
+    provide { Web, std.sys.MemFs } {
+        let json = r#"{"wasm":[{"url":"https://allowed.test/a","method":"post","headers":{"x":"v"}}],"allowed_hosts":["*"]}"#
+        let refused: Option<Manifest> = try Manifest.from_json_with_http(json, [])
+        assert refused == .None
+        assert Sent.all().is_empty()
+        let m = Manifest.from_json_with_http(json, ["allowed.test"])?
+        assert m.wasm == std.bytes.of_str("hello")
+        assert Sent.all()[0].method == "POST" && Sent.all()[0].headers == [("x", "v")]
+        let missing: Option<Manifest> = try Manifest.from_json_with_http(
+            r#"{"wasm":[{"url":"https://allowed.test/none"}]}"#, ["allowed.test"])
+        assert missing == .None
+    }
+}

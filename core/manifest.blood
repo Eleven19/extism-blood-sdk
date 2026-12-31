@@ -1,15 +1,34 @@
 /// What to load, and what the plug-in may do.
 namespace extism
 
-/// The module of a plug-in, with its config and its limits.
+/// A module whose exports other modules can import by name.
+@derive(Eq, Show)
+pub struct Module {
+    pub name: str
+    pub wasm: Vec<u8>
+    pub hash: Option<str> = .None
+}
+
+/// The main module of a plug-in, with its dependencies, config and limits.
 @derive(Eq, Show)
 pub struct Manifest {
     /// The module, in the binary format or the text format of Wasm.
     pub wasm: Vec<u8>
-    /// The name of the module. It has no effect.
+    /// The name of the main module in the source manifest.
     pub name: Option<str> = .None
     /// The SHA-256 that the module must have, in hexadecimal.
     pub hash: Option<str> = .None
+    /// The other modules. Each must have a different name.
+    pub modules: Vec<Module> = []
+    /// Whether to link WASI Preview 1. Only the host can turn it on.
+    pub wasi: bool = false
+    /// Whether WASI can write to the host's standard output and standard error.
+    pub wasi_output: bool = false
+    /// Host folders and their names in WASI. A host path with `ro:` gives read access only.
+    pub allowed_paths: Map<str, str> = Map.new<str, str>()
+    /// Fuel for each call. With no separate limit, initialization gets the same amount.
+    pub fuel: Option<u64> = .None
+    pub initialization_fuel: Option<u64> = .None
     /// What the plug-in can read as its config.
     pub config: Map<str, str> = Map.new<str, str>()
     /// The limit for all variables together. Each one counts its key, its value and 48 bytes.
@@ -34,28 +53,112 @@ pub fn Manifest.file(path: str) -> Manifest needs { std.sys.Fs } fails { std.sys
     Manifest.new(std.sys.Fs.read(path)?)
 }
 
-/// A manifest in the JSON form of Extism, with one module in `path` or `data`.
-///
-/// A path is relative to the current folder of the program. Unknown fields are an error.
+/// Reads a local Extism manifest. Paths start at the current folder. Unknown fields are an error.
+/// Use [[Manifest.from_json_with_http]] for a manifest with URLs.
 pub fn Manifest.from_json(json: str) -> Manifest needs { std.sys.Fs } fails { LoadError, std.sys.IoError } {
+    provide { Http.Denied } { parse_manifest(json, .None)? }
+}
+
+/// Permits module downloads from `hosts` through the host's HTTP service. This list is independent of `allowed_hosts`.
+pub fn Manifest.from_json_with_http(json: str, hosts: [str]) -> Manifest
+    needs { std.sys.Fs, Http } fails { LoadError, std.sys.IoError }
+{
+    parse_manifest(json, .Some(hosts.to_vec()))?
+}
+
+priv fn parse_manifest(json: str, hosts: Option<Vec<str>>) -> Manifest
+    needs { std.sys.Fs, Http } fails { LoadError, std.sys.IoError }
+{
     let m = std.json.decode<ManifestJson>(json) catch { bad => fail LoadError.BadManifest { message: "$bad" } }
-    if m.wasm.len() > 1 { fail LoadError.Unsupported { what: "more than one module" } }
-    if m.allowed_paths is .Some(paths) && !paths.is_empty() { fail LoadError.Unsupported { what: "allowed_paths" } }
-    let source = m.wasm.pop() ?? fail LoadError.BadManifest { message: "there is no module" }
-    if source.url.is_some() { fail LoadError.Unsupported { what: "a module from a URL" } }
-    let wasm = match (source.path, source.data) {
-        (.Some(path), .None) => std.sys.Fs.read(path)?
-        (.None, .Some(data)) => std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard) catch {
-            bad => fail LoadError.BadManifest { message: "the data is not base64: $bad" }
-        }
-        _ => fail LoadError.BadManifest { message: "a module needs path or data" }
+    if m.wasm.is_empty() { fail LoadError.BadManifest { message: "there is no module" } }
+    let main = m.wasm.len() - 1
+    let names: Vec<str> = []
+    for i in 0..m.wasm.len() {
+        let name = m.wasm[i].name ?? "main"
+        if names.any({ n => n == name }) { fail LoadError.BadManifest { message: "duplicate module $name" } }
+        if name == "main" { main = i }
+        names.push(name.clone())
     }
-    let out = Manifest { wasm, name: source.name, hash: source.hash, config: m.config, max_pages: m.memory.max_pages }
+    let out = Manifest { wasm: [], config: m.config, max_pages: m.memory.max_pages }
     out.allowed_hosts = m.allowed_hosts ?? []
+    out.allowed_paths = m.allowed_paths ?? Map.new<str, str>()
     out.timeout_ms = m.timeout_ms
     out.max_var_bytes = m.memory.max_var_bytes ?? out.max_var_bytes
     out.max_http_response_bytes = m.memory.max_http_response_bytes ?? out.max_http_response_bytes
+    for i in 0..m.wasm.len() {
+        let source = m.wasm[i]
+        let wasm = module_bytes(source, hosts)?
+        if i == main {
+            out.wasm = wasm
+            out.name = source.name.clone()
+            out.hash = source.hash.clone()
+        } else {
+            out.modules.push(Module { name: names[i].clone(), wasm, hash: source.hash.clone() })
+        }
+    }
     out
+}
+
+priv fn module_bytes(source: ModuleJson, hosts: Option<Vec<str>>) -> Vec<u8>
+    needs { std.sys.Fs, Http } fails { LoadError, std.sys.IoError }
+{
+    match (source.path, source.data, source.url) {
+        (.Some(path), .None, .None) => std.sys.Fs.read(path)?
+        (.None, .Some(data), .None) => std.enc.base64_decode_vec(std.bytes.of_str(data), .Standard) catch {
+            bad => fail LoadError.BadManifest { message: "the data is not base64: $bad" }
+        }
+        (.None, .None, .Some(url)) => {
+            let allowed = hosts ?? fail LoadError.Unsupported { what: "a module from a URL" }
+            let request = checked_request(url, source.method, source.headers ?? Map.new<str, str>(), allowed) catch {
+                bad => fail LoadError.BadManifest { message: "$bad" }
+            }
+            request.max_response_bytes = 52_428_800
+            let response = Http.send(request) catch { bad => fail LoadError.Invalid { message: "$bad" } }
+            if response.status < 200 || response.status >= 300 {
+                fail LoadError.Invalid { message: "module download returned HTTP ${response.status}" }
+            }
+            if response.body.len() > request.max_response_bytes { fail LoadError.Invalid { message: "module too large" } }
+            response.body
+        }
+        _ => fail LoadError.BadManifest { message: "a module needs exactly one of path, data or url" }
+    }
+}
+
+/// Adds a module that the main module or another dependency can import.
+pub fn Manifest.with_module(move m: Manifest, name: str, move wasm: Vec<u8>) -> Manifest {
+    m.modules.push(Module { name: name.clone(), wasm })
+    m
+}
+
+/// Enables WASI Preview 1. Check every entry in `allowed_paths` first. No host streams, arguments or environment are inherited.
+pub fn Manifest.with_wasi(move m: Manifest) -> Manifest {
+    m.wasi = true
+    m
+}
+
+/// Enables WASI and sends its standard output and standard error to the host. Only use this for trusted output.
+pub fn Manifest.with_wasi_output(move m: Manifest) -> Manifest {
+    m.wasi = true
+    m.wasi_output = true
+    m
+}
+
+/// Makes a host folder available under a guest name when WASI is on. Prefix the host path with `ro:` for read access only.
+pub fn Manifest.with_allowed_path(move m: Manifest, host: str, guest: str) -> Manifest {
+    m.allowed_paths.insert(host.clone(), guest.clone())
+    m
+}
+
+/// Sets the fuel available to each call. Zero gives no fuel.
+pub fn Manifest.with_fuel(move m: Manifest, fuel: u64) -> Manifest {
+    m.fuel = .Some(fuel)
+    m
+}
+
+/// Sets a separate budget for start functions and constructors. Requires [[Manifest.with_fuel]].
+pub fn Manifest.with_initialization_fuel(move m: Manifest, fuel: u64) -> Manifest {
+    m.initialization_fuel = .Some(fuel)
+    m
 }
 
 /// Refuses the module if its SHA-256 is not `sha256`, in hexadecimal.

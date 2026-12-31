@@ -1,19 +1,18 @@
 # Differences from the Rust SDK
 
-The Rust SDK is the library that most Extism hosts use. This page compares it with version {version} of this SDK. The comparison
-is with version 1.42.0 of Extism.
+This page compares the source of this SDK with Extism 1.42.0. The features below are new since version 0.1.0.
 
-## Not here
+## Runtime features
 
-| Feature | What occurs |
+| Feature | How to use it in Blood |
 | --- | --- |
-| WASI, and `allowed_paths` | A module that needs WASI does not load. `allowed_paths` gives `Unsupported` |
-| More than one module | `Unsupported` |
-| A module from a `url` | `Unsupported`. Get the file yourself, and use `Manifest.new` |
-| Stop a call from another task | Use a [time limit](limits.md#time) |
-| Fuel limits | Use a [time limit](limits.md#time) |
-| A compiled plug-in that many instances share | Each `Plugin.open` compiles the module again |
-| Plug-ins in Haskell | They can fail, because the SDK does not call `hs_init` |
+| [WASI Preview 1](manifest.md#wasi) | Use `with_wasi()`. A host path with `ro:` gives read access only |
+| [Linked modules](manifest.md#more-than-one-module) | Name each dependency. The main module exports the functions for the host |
+| [Module downloads](manifest.md#download-a-module) | Use `from_json_with_http` with a separate list of permitted servers |
+| [Cancellation](tasks.md#stop-a-call) | Lend a cancellation token to another task |
+| [Fuel](limits.md#fuel) | Set a budget for each call and optionally another for initialization |
+| [Compiled modules](tasks.md#what-a-plug-in-costs) | Use `CompiledPlugin.instantiate` for each independent instance |
+| Haskell initialization | The SDK calls `hs_init(0, 0)` after `_initialize` if the reactor exports both |
 
 ## Different on purpose
 
@@ -41,6 +40,7 @@ A test compares these with Extism's own library, which uses the Rust SDK:
 - The config and the variables from call to call, and what occurs without variables.
 - HTTP requests to an allowed server, an answer 404, a body that is too large, and a server that is not allowed.
 - A trap, a time limit, and a function that is not there.
+- A WASI guest with no arguments, environment or folders, and a command that exits with code 0.
 
 These also follow Extism:
 

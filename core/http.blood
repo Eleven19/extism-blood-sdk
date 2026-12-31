@@ -60,12 +60,16 @@ priv struct RequestJson {
 /// The result has the address in its normal form, so that the client sees the host that was checked.
 priv fn read_request(json: Vec<u8>, allowed: Vec<str>) -> HttpRequest fails { CallError } {
     let r = std.json.decode_bytes<RequestJson>(json) catch { bad => fail bad_request("$bad") }
-    let url = std.url.parse(r.url) catch { bad => fail bad_request("$bad") }
-    if !host_allowed(allowed, url.host) { fail CallError.HttpNotAllowed { url: r.url } }
+    checked_request(r.url, r.method, r.headers, allowed)?
+}
+
+priv fn checked_request(address: str, verb: Option<str>, headers: Map<str, str>, allowed: Vec<str>) -> HttpRequest fails { CallError } {
+    let url = std.url.parse(address) catch { bad => fail bad_request("$bad") }
+    if !host_allowed(allowed, url.host) { fail CallError.HttpNotAllowed { url: address.clone() } }
     if url.scheme != "https" && url.scheme != "http" { fail bad_request("the scheme is not http or https") }
     if !url.userinfo.is_empty() { fail bad_request("the address has a user name or a password") }
-    let method = std.text.ascii_upper_str(r.method ?? "GET")
-    HttpRequest { url: url.text, method, headers: r.headers.entries(), max_response_bytes: 0 }
+    let method = std.text.ascii_upper_str(verb ?? "GET")
+    HttpRequest { url: url.text, method, headers: headers.entries(), max_response_bytes: 0 }
 }
 
 priv fn bad_request(move message: str) -> CallError { CallError.Http { error: HttpError.BadRequest { message } } }

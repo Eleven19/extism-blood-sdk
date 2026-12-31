@@ -34,12 +34,12 @@ pub fn sections() -> Vec<Section> {
         ] }
         Section { title: "Guides", pages: [
             Page { slug: "calls", title: "Calls and failures", summary: "Send text, JSON or bytes, and handle each way to fail." }
-            Page { slug: "manifest", title: "Manifest, config and variables", summary: "Say what to load, and give settings to the plug-in." }
+            Page { slug: "manifest", title: "Manifest, config and variables", summary: "Link modules, enable WASI, and give settings to the plug-in." }
             Page { slug: "host-functions", title: "Host functions", summary: "Answer a plug-in with a closure of your program." }
             Page { slug: "logging", title: "Logging", summary: "See what the plug-in writes to the log." }
             Page { slug: "http", title: "HTTP", summary: "Let a plug-in send requests to the servers that you allow." }
-            Page { slug: "limits", title: "Limits", summary: "Limit the time and the memory of a plug-in that you do not trust." }
-            Page { slug: "tasks", title: "Plug-ins and tasks", summary: "Run many calls at the same time." }
+            Page { slug: "limits", title: "Limits", summary: "Limit time, fuel and memory for each plug-in." }
+            Page { slug: "tasks", title: "Plug-ins and tasks", summary: "Reuse compiled modules, run calls at the same time and cancel a call." }
         ] }
         Section { title: "Build an application", pages: [
             Page { slug: "pair", title: "A plug-in and its host", summary: "The smallest pair, in one workspace." }
@@ -58,7 +58,7 @@ pub fn sections() -> Vec<Section> {
             Page { slug: "reference", title: "API reference", summary: "Every public function, type, service and layer." }
             Page { slug: "examples", title: "Examples", summary: "Three complete hosts, and two applications with their plug-ins." }
             Page { slug: "how-it-works", title: "How it works", summary: "Wasmtime, the C file, and the thread of each plug-in." }
-            Page { slug: "differences", title: "Differences from the Rust SDK", summary: "What is not here, and what does something else." }
+            Page { slug: "differences", title: "Differences from the Rust SDK", summary: "Compare runtime features and host policies." }
             Page { slug: "troubleshooting", title: "Troubleshooting", summary: "What an error message means, and what to do." }
             Page { slug: "changelog", title: "Changelog", summary: "What changed in each version." }
         ] }

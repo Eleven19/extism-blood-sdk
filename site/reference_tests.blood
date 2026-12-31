@@ -11,7 +11,7 @@ test "links the names in a comment" {
 test "has the public items of both packages" {
     provide { std.sys.Host } {
         let text = reference("..")?
-        for name in ["Live", "Plugin.open", "Manifest.with_max_pages", "Value", "Reply", "host_allowed", "extism.http.Live", "extism.http.FromClient"] {
+        for name in ["Live", "Plugin.open", "CompiledPlugin.instantiate", "CancelToken.cancel", "Manifest.with_wasi", "Manifest.with_max_pages", "Value", "Reply", "host_allowed", "extism.http.Live", "extism.http.FromClient"] {
             assert text.contains("\n### `$name`\n")
         }
         assert !text.contains("priv ")

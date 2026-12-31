@@ -83,17 +83,21 @@ open <http://localhost:8080>.
 
 ## What it supports
 
-| Extism feature | Version 0.1 |
+The table describes the source in this branch. The commands above install the published version 0.1.0, which does not include the new runtime features.
+
+| Extism feature | Current branch |
 | --- | --- |
 | Calls with bytes, text and JSON | Yes |
-| Manifest in Extism's JSON form | Yes, with one module from a file or from base64 |
+| Manifest in Extism's JSON form | Yes, with files, base64 data and optional downloads |
 | Config, variables, log | Yes |
 | Host functions | Yes |
 | HTTP | Yes, with TLS 1.3 and without redirects |
 | Limits for time, memory, variables and HTTP answers | Yes |
-| WASI and `allowed_paths` | No |
-| More than one module, or a module from a URL | No |
-| Fuel, and to stop a call from a different task | No |
+| [WASI Preview 1](docs/manifest.md#wasi) | Off by default. The host can give read or write access to selected folders |
+| [Linked modules and downloads](docs/manifest.md#more-than-one-module) | Yes, with a separate list of download hosts |
+| [Fuel](docs/limits.md#fuel) and [cancellation](docs/tasks.md#stop-a-call) | Yes |
+| Compile once and open many instances | Yes, with `CompiledPlugin` |
+| Haskell | Calls `hs_init(0, 0)` after reactor initialization |
 
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
 

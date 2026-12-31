@@ -125,6 +125,13 @@ alike() {
 }
 kinds() { grep -E '^(ok|error)' "$1" | sed 's/^error.*/error/'; }
 
+# Give WASI only to the fixture that checks the empty environment and a clean command exit.
+tr -d '\r' <core/wasi_tests.blood | awk '/^priv const WASI:/ { on = 1; sub(/.*r#"/, "") } on { end = sub(/"#$/, ""); print; if (end) exit }' \
+  >"$work/wasi.wasm"
+manifest wasi wasi
+same "WASI Preview 1" wasi '' --wasi empty _start
+expect "WASI Preview 1" $'ok \nok '
+
 manifest greet greet
 same "greet" greet '{"name":"Ada"}' greet greet
 expect "greet" $'ok {"greeting":"Hello, Ada!"}\nok {"greeting":"Hello, Ada!"}'

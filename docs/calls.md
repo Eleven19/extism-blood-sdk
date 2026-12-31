@@ -45,6 +45,8 @@ These are all of its cases:
 | `Plugin` | The plug-in reported an error, or returned a code that is not 0 |
 | `Trap` | The plug-in did something that Wasm does not permit, or used all of its memory or stack |
 | `Timeout` | The call took more time than the manifest allows |
+| `OutOfFuel` | The plug-in used its fuel budget during initialization or a call |
+| `Cancelled` | The host stopped the call with a cancellation token |
 | `NoFunction` | The plug-in does not export the function |
 | `BadSignature` | The function takes parameters, or its result is not one `i32` |
 | `BadReply` | Your answer to a host function has the wrong type, or you did not use `call_with` |
@@ -70,6 +72,6 @@ You can always call the plug-in again. What it still knows depends on the error:
 Trap or Timeout, a fresh instance with new memory replaces the broken one. Below both, the config sign and the variables
 notebook stay.](pictures/after-failure.svg)
 
-- After `Plugin`, `NoFunction`, `BadSignature` and `BadOutput`, the plug-in came to its normal end. It keeps its memory.
+- After `Plugin`, `NoFunction`, `BadSignature` and `BadOutput`, the plug-in came to its normal end. It keeps its memory. A command or a WASI exit always ends the instance.
 - After all others, it stopped in the middle of its work, and its memory can be damaged. The next call starts a new
   instance. The config and the variables stay.

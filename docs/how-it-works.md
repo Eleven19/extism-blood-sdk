@@ -51,7 +51,7 @@ makes a new one from the compiled module, and keeps the config and the variables
 
 Wasmtime has a C API, and Blood can call C. But the API uses callbacks, unions and pointers that Blood cannot check. The file
 [`shim.c`](https://github.com/Eleven19/extism-blood-sdk/blob/main/core/shim.c) keeps all of that in one place, and gives Blood
-fifteen simple functions. This is why the packages need `--allow-ffi`.
+a small set of functions. This is why the packages need `--allow-ffi`.
 
 The tests run this file with Clang's address and thread sanitizers, and with plug-ins that damage their own memory.
 

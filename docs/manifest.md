@@ -31,13 +31,65 @@ Other Extism hosts use the same format:
 - A path starts at the current folder of the program, not at the folder of the manifest.
 - In place of `path`, `data` can have the module as base64.
 - A field with a wrong name is an error, `BadManifest`.
-- Version {version} loads one module, and not from a `url`. It has no WASI, so `allowed_paths` must be empty. Otherwise, the
-  error is `Unsupported`.
+- Read only manifests that you trust. A `path` can name any file that your program can read.
+
+## WASI
+
+A module built for `wasm32-wasip1` can import functions from `wasi_snapshot_preview1`. To supply these functions,
+call [`with_wasi()`](reference.md#manifestwith_wasi) before you open the plug-in. This enables WASI Preview 1 for all
+modules in the plug-in. It does not give them your arguments, environment, standard streams or folders.
+
+For a trusted plug-in, use [`with_wasi_output()`](reference.md#manifestwith_wasi_output) to enable WASI and let
+the plug-in write directly to your program's standard output and standard error. These bytes do not become the result
+of `Plugin.call`. Standard input stays closed.
+
+This example gives the plug-in read access to one folder and its contents. The plug-in sees it as `/data`.
+
+```blood docs/snippets/manifest.blood#with_files
+```
+
+In JSON, the same mapping for a folder named `files` is `"allowed_paths": {"ro:files": "/data"}`.
+The key names the folder on the host. **Without `ro:`, the plug-in can also change and delete files.**
+Use an absolute host path if the working folder can change. The SDK opens the folders again after a trap.
+
+A manifest cannot turn on WASI. With WASI off, `allowed_paths` has no effect. Before you turn it on, check every mapping.
+Wasmtime opens real folders on the machine, even when your program uses `std.sys.MemFs`.
+
+Call `_start` to run a command. A WASI exit with code 0 succeeds unless the plug-in set an error. A different code gives
+`CallError.Plugin`. The next call gets a new instance. The SDK also initializes reactors and calls `hs_init(0, 0)` for Haskell.
+
+## More than one module
+
+Give each dependency a name. The main module imports its functions under that name.
+
+```json
+{
+  "wasm": [
+    { "name": "math", "path": "math.wasm" },
+    { "name": "main", "path": "calculator.wasm" }
+  ]
+}
+```
+
+An unnamed module counts as `main`. If all modules have names and none is `main`, the last one is the main module.
+The SDK rejects duplicate names and cycles. It links dependencies in the order that their imports require. Only the main
+module supplies the functions you call with `Plugin.call`. In Blood, use [`with_module`](reference.md#manifestwith_module)
+to add a dependency to a manifest.
+
+## Download a module
+
+The local loader refuses a `url`. With an [HTTP client](http.md), use
+`extism.Manifest.from_json_with_http(json, ["plugins.example.org"])?` to allow downloads from a server you select.
+The list comes from your program. The manifest's `allowed_hosts` applies only to requests from the running plug-in.
+
+Use `url` in place of `path`. You can also set `method` and `headers`. The default method is GET. A download must have
+a status from 200 to 299 and a body of at most 50 MiB. Use a trusted SHA-256 for each module.
 
 ## Check the module
 
-With `hash` in JSON or [`with_hash`](reference.md#manifestwith_hash), `Plugin.open` calculates the SHA-256 of the module. If it is
-different, the plug-in does not load.
+Set `hash` in JSON or use [`with_hash`](reference.md#manifestwith_hash) for the main module.
+Both `Plugin.open` and `CompiledPlugin.new` check the SHA-256 of every module that has a hash.
+If any hash differs, the plug-in does not load.
 
 ## Config
 

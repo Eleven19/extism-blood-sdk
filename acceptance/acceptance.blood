@@ -1,4 +1,4 @@
-/// Calls functions of one plug-in and prints a line for each call: `acceptance MANIFEST INPUT FUNCTION...`.
+/// Calls functions of one plug-in and prints a line for each call: `acceptance MANIFEST INPUT [--wasi] FUNCTION...`.
 ///
 /// `scripts/reference.c` does the same with `libextism`, and `scripts/acceptance.sh` compares the lines.
 namespace acceptance
@@ -15,10 +15,13 @@ pub fn main() fails { std.sys.IoError, extism.LoadError } {
     provide { std.sys.Host, std.Log.Null, extism.http.Unrestricted } {
         let args = std.os.args()
         let manifest = extism.Manifest.from_json(std.text.from_utf8_lossy(std.sys.Fs.read(args[0])?))?.with_response_headers()
+        let wasi = args[2] == "--wasi"
+        if wasi { manifest = manifest.with_wasi() }
         let plugin = extism.Plugin.open(move manifest, [extism.HostFn.block("shout")])?
         defer extism.Plugin.close(move plugin)
         let input = std.bytes.of_str(args[1])
-        for i in 2..args.len() {
+        let first: u64 = if wasi { 3 } else { 2 }
+        for i in first..args.len() {
             let result: Result<Vec<u8>, extism.CallError> = try plugin.call_with(args[i], input, { call => std.text.upper(call.text()?) })
             std.sys.Stdio.write_out("${line(result)}\n")?
         }
