@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 version=1.42.0
 sha256=d1389b31abecf23eec65b4430d86f99f736aeb05c40948dbbe2f88cb17815803
 work=$(mktemp -d)
+work=$(cd "$work" && (pwd -W 2>/dev/null || pwd))
 trap 'rm -rf "$work"' EXIT
 
 curl -fsSL --retry 3 --retry-all-errors -o "$work/kernel.wasm" \
