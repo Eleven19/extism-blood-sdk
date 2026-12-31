@@ -1,0 +1,257 @@
+namespace market.host
+
+const DONE: str = r#"{"Done":{"booking":{"text":"A, 2 days","receipt":"visa-1"}}}"#
+const REFUSED: str = r#"{"Refused":{"reason":"not today"}}"#
+const HOLD: str = r#"{"offer":"a"}"#
+const CHARGE: str = r#"{"cents":18000,"what":"A"}"#
+/// The offer `a` has one unit, and `b` has no stock.
+const TWO_OFFERS: str = r#"[{"id":"a","title":"A","cents":9000,"unit":"day","stock":1},{"id":"b","title":"B","cents":9000,"unit":"day"}]"#
+
+/// An inventory that keeps one hold in the variable `held`.
+priv fn one_unit() -> Vec<market.fixtures.Fake> {
+    [
+        market.fixtures.says("register", r#"{"api":1,"id":"inventory","title":"Inventory"}"#)
+        market.fixtures.says("stock", "")
+        market.fixtures.Fake { name: "take", keeps_input: "take", output: "\"Ok\"", sets: [("held", "x")] }
+        market.fixtures.Fake { name: "release", output: r#"{"units":1}"#, unless: .Some(("held", r#"{"units":0}"#)), sets: [("held", "")] }
+        market.fixtures.says("left", "[1]")
+        market.fixtures.Fake { name: "show_held", shows: "held" }
+        market.fixtures.Fake { name: "show_take", shows: "take" }
+    ]
+}
+
+/// A payment plug-in that keeps one payment in the variable `paid`.
+priv fn visa(pay_end: market.fixtures.End, refund_end: market.fixtures.End) -> Vec<market.fixtures.Fake> {
+    [
+        market.fixtures.says("register", r#"{"api":1,"id":"visa","title":"Visa"}"#)
+        market.fixtures.says("method", r#"{"needs":[]}"#)
+        market.fixtures.Fake {
+            name: "pay", keeps_input: "pay", output: r#"{"Ok":{"receipt":"visa-1"}}"#, sets: [("paid", "x")], end: pay_end
+        }
+        market.fixtures.Fake {
+            name: "refund", output: r#"{"cents":18000}"#, unless: .Some(("paid", r#"{"cents":0}"#)), sets: [("paid", "")], end: refund_end
+        }
+        market.fixtures.Fake { name: "show_paid", shows: "paid" }
+        market.fixtures.Fake { name: "show_pay", shows: "pay" }
+    ]
+}
+
+/// What a booking did.
+struct Seen {
+    outcome: Outcome
+    /// Whether a unit is still held.
+    held: bool
+    /// Whether a payment is still there.
+    paid: bool
+    /// The input of the last `take`, or an empty text.
+    take: str
+    /// The input of the last `pay`, or an empty text.
+    pay: str
+    /// The input of `book`, or an empty text.
+    order: str
+}
+
+priv fn wish(offer: str, count: u64) -> Wish {
+    let fields: Map<str, str> = Map.new()
+    fields.insert("licence", "NO-1")
+    let payment: Map<str, str> = Map.new()
+    payment.insert("number", "42")
+    Wish { key: "b-7", offer: offer.clone(), count, customer: "Ada", fields, payment }
+}
+
+priv fn run(exported: market.fixtures.Fake, payment: [market.fixtures.Fake], wish: Wish) -> Seen
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed, extism.CallError }
+{
+    let kept = market.fixtures.Fake { name: "book", keeps_input: "order", ..exported.clone() }
+    let rental = Rental.open(manifest([
+        market.fixtures.says("register", REGISTER), market.fixtures.says("offers", TWO_OFFERS), move kept
+        market.fixtures.Fake { name: "show_order", shows: "order" }
+    ]))?
+    defer Rental.close(move rental)
+    let stock = Stockroom.open(manifest(one_unit()))?
+    defer Stockroom.close(move stock)
+    let method = Method.open(manifest(payment))?
+    defer Method.close(move method)
+    let outcome = book(mut rental, mut stock, mut method, wish)
+    Seen {
+        outcome
+        held: !stock.plugin.call_text("show_held", "")?.is_empty(), paid: !method.plugin.call_text("show_paid", "")?.is_empty()
+        take: stock.plugin.call_text("show_take", "")?, pay: method.plugin.call_text("show_pay", "")?
+        order: rental.plugin.call_text("show_order", "")?
+    }
+}
+
+/// Books two days of the offer `a` with a payment plug-in that works.
+priv fn booked(calls: [(str, str)], output: str, end: market.fixtures.End) -> Seen
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed, extism.CallError }
+{
+    run(market.fixtures.Fake { name: "book", calls: calls.to_vec(), output: output.clone(), end }, visa(.Returns, .Returns), wish("a", 2))?
+}
+
+/// The refusal in which the rental plug-in tells the last answer of the host.
+priv fn told(calls: [(str, str)], wish: Wish) -> (str, Seen)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { NotUsed, extism.CallError }
+{
+    let seen = run(market.fixtures.Fake { name: "book", calls: calls.to_vec(), tells: true }, visa(.Returns, .Returns), wish)?
+    let reason = if seen.outcome is .Refused { reason } { reason.clone() } else { "${seen.outcome}" }
+    (reason, seen)
+}
+
+priv fn clean(seen: Seen) -> bool { !seen.held && !seen.paid }
+
+test "books, and adds what the rental plug-in does not decide" {
+    provide { Plugins } {
+        let seen = booked([("hold", HOLD), ("charge", CHARGE)], DONE, .Returns)?
+        assert seen.outcome == Outcome.Booked { booking: market.api.Booking { text: "A, 2 days", receipt: "visa-1" }, cents: 18000 }
+        assert seen.held && seen.paid
+        assert seen.take == r#"{"key":"b-7","item":"boats/a"}"#
+        assert seen.pay == r#"{"key":"b-7","seller":"boats","customer":"Ada","cents":18000,"what":"A","fields":{"number":"42"}}"#
+        // The rental plug-in does not get the fields of the payment.
+        assert seen.order == r#"{"offer":"a","count":2,"customer":"Ada","fields":{"licence":"NO-1"}}"#
+    }
+}
+
+test "books an offer without stock" {
+    provide { Plugins } {
+        let calls = market.fixtures.Fake { name: "book", calls: [("charge", CHARGE)], output: DONE.clone() }
+        let seen = run(calls, visa(.Returns, .Returns), wish("b", 2))?
+        assert seen.outcome is Outcome.Booked { .. }
+        assert seen.take.is_empty()
+    }
+}
+
+test "declines a different price" {
+    provide { Plugins } {
+        let (answer, seen) = told([("hold", HOLD), ("charge", r#"{"cents":1,"what":"A"}"#)], wish("a", 2))?
+        assert answer.contains("Declined") && answer.contains("price")
+        assert seen.pay.is_empty() && clean(seen)
+    }
+}
+
+test "declines a payment before the hold" {
+    provide { Plugins } {
+        let (answer, seen) = told([("charge", CHARGE)], wish("a", 2))?
+        assert answer.contains("Declined") && answer.contains("hold")
+        assert seen.pay.is_empty() && clean(seen)
+    }
+}
+
+test "does not hold a different offer" {
+    provide { Plugins } {
+        let (answer, seen) = told([("hold", r#"{"offer":"other"}"#)], wish("a", 2))?
+        assert answer == "'None'"
+        assert seen.take.is_empty()
+        let (bad, _) = told([("hold", "x")], wish("a", 2))?
+        assert bad == "'None'"
+    }
+}
+
+test "does not believe a booking without a payment" {
+    provide { Plugins } {
+        let seen = booked([("hold", HOLD)], DONE, .Returns)?
+        assert seen.outcome is Outcome.Failed { .. }
+        assert clean(seen)
+    }
+}
+
+test "does not believe a receipt that the payment did not give" {
+    provide { Plugins } {
+        let own = r#"{"Done":{"booking":{"text":"A","receipt":"mine-1"}}}"#
+        let seen = booked([("hold", HOLD), ("charge", CHARGE)], own, .Returns)?
+        assert seen.outcome is Outcome.Failed { .. }
+        if seen.outcome is .Failed { plugin, .. } { assert plugin == "boats" }
+        assert !seen.pay.is_empty() && clean(seen)
+    }
+}
+
+test "gives the money back if the plug-in refuses after the payment" {
+    provide { Plugins } {
+        let seen = booked([("hold", HOLD), ("charge", CHARGE)], REFUSED, .Returns)?
+        assert seen.outcome == Outcome.Refused { reason: "not today" }
+        assert !seen.pay.is_empty() && clean(seen)
+    }
+}
+
+test "gives the money back if the plug-in stops after the payment" {
+    provide { Plugins } {
+        let seen = booked([("hold", HOLD), ("charge", CHARGE)], "", .Traps)?
+        assert seen.outcome is Outcome.Failed { .. }
+        assert !seen.pay.is_empty() && clean(seen)
+    }
+}
+
+test "gives the money back if the plug-in is too slow after the payment" {
+    provide { Plugins } {
+        let seen = booked([("hold", HOLD), ("charge", CHARGE)], DONE, .Spins)?
+        assert seen.outcome == Outcome.Failed { plugin: "boats", message: "`book` needs more than 5000 ms" }
+        assert clean(seen)
+    }
+}
+
+test "gives the money back if the payment is too slow, but was kept" {
+    provide { Plugins } {
+        let rental = market.fixtures.Fake { name: "book", calls: [("hold", HOLD), ("charge", CHARGE)], tells: true }
+        let seen = run(rental, visa(.Spins, .Returns), wish("a", 2))?
+        assert seen.outcome == Outcome.Refused { reason: "'Unavailable'" }
+        assert !seen.pay.is_empty() && clean(seen)
+    }
+}
+
+test "two charges are one payment" {
+    provide { Plugins } {
+        let seen = booked([("hold", HOLD), ("charge", CHARGE), ("charge", CHARGE)], DONE, .Returns)?
+        assert seen.outcome is Outcome.Booked { .. }
+        // The key is the same, so the payment plug-in knows that it is the same payment.
+        assert seen.pay.contains(r#""key":"b-7""#)
+        let undone = booked([("hold", HOLD), ("charge", CHARGE), ("charge", CHARGE)], REFUSED, .Returns)?
+        assert clean(undone)
+    }
+}
+
+test "says which steps it could not undo, and undoes the others" {
+    provide { Plugins } {
+        let rental = market.fixtures.Fake { name: "book", calls: [("hold", HOLD), ("charge", CHARGE)], output: REFUSED.clone() }
+        let seen = run(rental, visa(.Returns, .Traps), wish("a", 2))?
+        assert seen.outcome == Outcome.Stuck { key: "b-7", steps: [Step.Paid] }
+        assert !seen.held
+    }
+}
+
+test "refuses a count or an offer that is not possible, and does not call the plug-in" {
+    provide { Plugins } {
+        let rental = market.fixtures.Fake { name: "book", output: DONE.clone() }
+        for count in [0u64, std.u64.MAX] {
+            let seen = run(rental, visa(.Returns, .Returns), wish("a", count))?
+            assert seen.outcome == Outcome.Refused { reason: "the count is not possible" }
+            assert seen.order.is_empty()
+        }
+        let seen = run(rental, visa(.Returns, .Returns), wish("c", 1))?
+        assert seen.outcome == Outcome.Refused { reason: "there is no such offer" }
+        assert seen.order.is_empty()
+    }
+}
+
+test "gives a unit back, and counts the free ones" {
+    provide { Plugins } {
+        let stock = Stockroom.open(manifest(one_unit()))?
+        defer Stockroom.close(move stock)
+        let _ = stock.plugin.call_text("take", "")?
+        assert give_back(mut stock, "b-7")? == 1
+        assert give_back(mut stock, "b-7")? == 0
+        assert left(mut stock, ["boats/a"])? == [1]
+    }
+}
+
+test "the terms are optional" {
+    provide { Plugins } {
+        let without = Rental.open(rental(REGISTER, OFFERS))?
+        defer Rental.close(move without)
+        assert terms(mut without, "a")? == Option<str>.None
+        let with = Rental.open(manifest([
+            market.fixtures.says("register", REGISTER), market.fixtures.says("offers", OFFERS), market.fixtures.says("book", "")
+            market.fixtures.says("terms", "be careful")
+        ]))?
+        defer Rental.close(move with)
+        assert terms(mut with, "a")? == Option.Some("be careful")
+    }
+}

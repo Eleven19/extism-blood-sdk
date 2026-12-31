@@ -1,0 +1,195 @@
+/// One booking: the host connects a rental plug-in with the inventory and with the payment plug-in of the customer.
+///
+/// The host decides everything that has to do with trust: the price, the key, who sells, and who pays. If the booking
+/// does not come to a good end, the host undoes its steps.
+namespace market.host
+
+/// What a customer wants.
+pub struct Wish {
+    /// The name of this booking. No other booking has it.
+    pub key: str
+    /// The id of an offer of the rental plug-in.
+    pub offer: str
+    /// How many units of time.
+    pub count: u64
+    pub customer: str
+    /// The fields for the rental plug-in.
+    pub fields: Map<str, str>
+    /// The fields for the payment plug-in. The rental plug-in does not get them.
+    pub payment: Map<str, str>
+}
+
+/// How a booking ended.
+@derive(Eq, Show)
+pub enum Outcome {
+    Booked { booking: market.api.Booking, cents: u64 }
+    /// All plug-ins work, but this booking is not possible. Nothing is held or paid.
+    Refused { reason: str }
+    /// The plug-in with this id is defective. Nothing is held or paid.
+    Failed { plugin: str, message: str }
+    /// The host could not undo these steps. A person must look at the key.
+    Stuck { key: str, steps: Vec<Step> }
+}
+
+/// Something that the host must undo if there is no booking.
+@derive(Copy, Eq, Show)
+pub enum Step { Held, Paid }
+
+/// What the host knows during a booking. It does not come from the rental plug-in.
+priv struct Deal {
+    priv item: str
+    priv offer: market.api.Offer
+    priv seller: str
+    priv cents: u64
+    /// The steps that perhaps occurred, oldest first. The host adds a step before it calls the other plug-in.
+    priv steps: Vec<Step> = []
+    priv held: bool = false
+    priv receipt: Option<str> = .None
+}
+
+/// Books an offer. The three plug-ins are separate values, because each of them changes during the call.
+pub fn book(mut rental: Rental, mut stockroom: Stockroom, mut method: Method, wish: Wish) -> Outcome
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let offer = rental.offers.find({ o => o.id == wish.offer }) ?? return .Refused { reason: "there is no such offer" }
+    let cents = price(offer, wish.count) ?? return .Refused { reason: "the count is not possible" }
+    let seller = rental.about.id.clone()
+    let deal = Deal { item: item(seller, offer.id), offer, seller, cents }
+    let order = market.api.Order {
+        offer: wish.offer.clone(), count: wish.count, customer: wish.customer.clone(), fields: wish.fields.clone()
+    }
+    let output: Result<Vec<u8>, extism.CallError> =
+        try rental.plugin.call_with("book", std.bytes.of_str(std.json.encode(order)), { call =>
+            if call.name == "hold" {
+                std.json.encode(deal.hold(mut stockroom, wish, call.text()?))
+            } else {
+                std.json.encode(deal.charge(mut method, wish, call.text()?))
+            }
+        })
+    let outcome = deal.judge(output)
+    if outcome is .Booked { .. } { return outcome }
+    let stuck = deal.undo(mut stockroom, mut method, wish.key)
+    if stuck.is_empty() { outcome } else { .Stuck { key: wish.key.clone(), steps: stuck } }
+}
+
+/// The price of `count` units, or `.None` if the count is 0 or too large.
+priv fn price(offer: market.api.Offer, count: u64) -> Option<u64> {
+    if count == 0 { return .None }
+    (try offer.cents.checked_mul(count)).ok()
+}
+
+/// Answers `hold`. The rental plug-in can hold only the offer of this booking.
+priv fn Deal.hold(mut deal: Deal, mut stockroom: Stockroom, wish: Wish, input: str) -> market.api.Held
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let hold = std.json.decode<market.api.Hold>(input) ?? return .None
+    if hold.offer != deal.offer.id { return .None }
+    deal.add(.Held)
+    let take = market.api.Take { key: wish.key.clone(), item: deal.item.clone() }
+    let held = ask_other<market.api.Take, market.api.Held>(mut stockroom.plugin, "take", take) ?? return .Unavailable
+    deal.held = held == .Ok
+    held
+}
+
+/// Answers `charge`. The host adds the key, the seller, the customer and the fields for the payment.
+priv fn Deal.charge(mut deal: Deal, mut method: Method, wish: Wish, input: str) -> market.api.Paid
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let charge = std.json.decode<market.api.Charge>(input) ?? return .Declined { reason: "this is not a payment" }
+    if deal.offer.stock.is_some() && !deal.held { return .Declined { reason: "the plug-in must hold a unit before the payment" } }
+    if charge.cents != deal.cents { return .Declined { reason: "this is not the price of the offer" } }
+    deal.add(.Paid)
+    let payment = market.api.Payment {
+        key: wish.key.clone(), seller: deal.seller.clone(), customer: wish.customer.clone(), cents: deal.cents, what: charge.what
+        fields: wish.payment.clone()
+    }
+    let paid = ask_other<market.api.Payment, market.api.Paid>(mut method.plugin, "pay", payment) ?? return .Unavailable
+    if paid is .Ok { receipt } { deal.receipt = .Some(receipt.clone()) }
+    paid
+}
+
+/// Writes down a step. The same step two times has the same key, so it is one step.
+priv fn Deal.add(mut deal: Deal, step: Step) {
+    if !deal.steps.contains(step) { deal.steps.push(step) }
+}
+
+/// Decides if the output of `book` is a booking. The host believes only a receipt that `pay` gave.
+priv fn Deal.judge(deal: Deal, output: Result<Vec<u8>, extism.CallError>) -> Outcome {
+    let bytes = match output {
+        .Ok(bytes) => bytes.clone()
+        .Err(e) => return .Failed { plugin: deal.seller.clone(), message: problem_of("book", e) }
+    }
+    let booked = std.json.decode_bytes<market.api.Booked>(bytes) catch {
+        bad => return .Failed {
+            plugin: deal.seller.clone(), message: "`book` returned something that is not in the contract: ${bad.format()}"
+        }
+    }
+    match booked {
+        .Refused { reason } => .Refused { reason }
+        .Done { booking } => {
+            if deal.receipt == Option.Some(booking.receipt.clone()) { return .Booked { booking, cents: deal.cents } }
+            .Failed { plugin: deal.seller.clone(), message: "`book` returned a receipt that the payment did not give" }
+        }
+    }
+}
+
+/// Undoes all steps, the last one first, and returns the steps that failed.
+///
+/// A step is in the list also if the other plug-in did not answer, because it perhaps did the work. To undo work that did
+/// not occur is not an error.
+priv fn Deal.undo(deal: Deal, mut stockroom: Stockroom, mut method: Method, key: str) -> Vec<Step>
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let stuck: Vec<Step> = []
+    for i in 0..deal.steps.len() {
+        let step = deal.steps[deal.steps.len() - 1 - i]
+        let done = match step {
+            .Held => {
+                let release = market.api.Release { key: key.clone() }
+                ask_other<market.api.Release, market.api.Released>(mut stockroom.plugin, "release", release).is_some()
+            }
+            .Paid => {
+                let refund = market.api.Refund { key: key.clone() }
+                ask_other<market.api.Refund, market.api.Refunded>(mut method.plugin, "refund", refund).is_some()
+            }
+        }
+        if !done { stuck.push(step) }
+    }
+    stuck
+}
+
+/// Calls the inventory or a payment plug-in. A failure goes to the log, and the answer is `.None`.
+priv fn ask_other<I: std.Json, O: std.Json>(mut plugin: extism.Plugin, name: str, input: I) -> Option<O>
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let output: O = plugin.call_json(name, input) catch {
+        e => {
+            std.Log.warn(problem_of(name, e))
+            return .None
+        }
+    }
+    .Some(output)
+}
+
+/// Gives the unit of a booking back to the inventory, and returns how many units are free again.
+pub fn give_back(mut stockroom: Stockroom, key: str) -> u64
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.CallError }
+{
+    let released: market.api.Released = stockroom.plugin.call_json("release", market.api.Release { key: key.clone() })?
+    released.units
+}
+
+/// The free units of each item, such as `sailboats/cruiser`.
+pub fn left(mut stockroom: Stockroom, items: [str]) -> Vec<u64>
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.CallError }
+{
+    stockroom.plugin.call_json("left", items.to_vec())?
+}
+
+/// The terms of an offer, or `.None` if the plug-in does not export the optional function `terms`.
+pub fn terms(mut rental: Rental, offer: str) -> Option<str>
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.CallError }
+{
+    if !rental.plugin.has("terms") { return .None }
+    .Some(rental.plugin.call_text("terms", offer)?)
+}

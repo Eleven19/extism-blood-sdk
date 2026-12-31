@@ -1,7 +1,7 @@
 /// Makes small plug-ins in the text format of Wasm. A test says what each function does, also what a kit does not permit.
 namespace market.fixtures
 
-/// What a function does after its output.
+/// What a function does at its end.
 @derive(Copy, Eq)
 pub enum End {
     Returns
@@ -19,6 +19,14 @@ pub struct Fake {
     pub output: str = ""
     /// The output is `Refused`, and the reason is the last answer of the host, with `'` in place of `"`.
     pub tells: bool = false
+    /// If this variable is empty, the output is the text next to it.
+    pub unless: Option<(str, str)> = .None
+    /// The output is the value of this variable.
+    pub shows: str = ""
+    /// The variables that it sets after its output. An empty value removes one.
+    pub sets: Vec<(str, str)> = []
+    /// The variable in which it keeps its input.
+    pub keeps_input: str = ""
     pub end: End = .Returns
 }
 
@@ -40,10 +48,22 @@ pub fn module(functions: [Fake]) -> str {
             }
             bodies.push("    (local.set $$reply (call $$$called (call $$block ${texts.add(input)})))\n")
         }
-        if f.tells {
+        if !f.keeps_input.is_empty() {
+            bodies.push("    (call $$set (call $$block ${texts.add(f.keeps_input)}) (call $$in))\n")
+        }
+        if !f.shows.is_empty() {
+            bodies.push("    (call $$give (call $$get (call $$block ${texts.add(f.shows)})))\n")
+        } else if f.tells {
             bodies.push("    (call $$tell (local.get $$reply))\n")
         } else if !f.output.is_empty() {
             bodies.push("    (call $$say ${texts.add(f.output)})\n")
+        }
+        if f.unless is .Some((name, output)) {
+            bodies.push("    (if (i64.eqz (call $$length (call $$get (call $$block ${texts.add(name)})))) (then (call $$say ${texts.add(output)})))\n")
+        }
+        for (name, value) in f.sets {
+            let new = if value.is_empty() { "(i64.const 0)" } else { "(call $$block ${texts.add(value)})" }
+            bodies.push("    (call $$set (call $$block ${texts.add(name)}) $new)\n")
         }
         bodies.push(match f.end { .Returns => "", .Spins => "    (loop $$l (br $$l))\n", .Traps => "    (unreachable)\n" })
         bodies.push("    (i32.const 0))\n")
@@ -69,6 +89,9 @@ const ENV: str = r#"  (import "extism:host/env" "output_set" (func $out (param i
   (import "extism:host/env" "length" (func $length (param i64) (result i64)))
   (import "extism:host/env" "load_u8" (func $load (param i64) (result i32)))
   (import "extism:host/env" "store_u8" (func $store (param i64 i32)))
+  (import "extism:host/env" "input_offset" (func $in (result i64)))
+  (import "extism:host/env" "var_get" (func $get (param i64) (result i64)))
+  (import "extism:host/env" "var_set" (func $set (param i64 i64)))
 "#
 
 /// `block` copies a text to a new block. `say` makes it the output.
@@ -82,6 +105,7 @@ const HELPERS: str = r#"  (func $block (param $at i32) (param $len i32) (result 
     (local.get $b))
   (func $say (param $at i32) (param $len i32)
     (call $out (call $block (local.get $at) (local.get $len)) (i64.extend_i32_u (local.get $len))))
+  (func $give (param $block i64) (call $out (local.get $block) (call $length (local.get $block))))
   (global $end (mut i32) (i32.const 131072))
   (func $add (param $byte i32)
     (i32.store8 (global.get $end) (local.get $byte))
