@@ -5,7 +5,6 @@
 #   3. adds HTTP, with the grants of docs/http.md, and compiles the program of that guide;
 #   4. compiles the program with AWS-LC of docs/http.md, with its package.blood.
 # A package that Blood fetches has fewer rights than a member of this workspace, so only this test shows a missing one.
-# It needs core/vendor, from scripts/vendor_wasmtime.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -18,14 +17,13 @@ fail() {
   exit 1
 }
 
-# A repository with the files of this folder and with Wasmtime, tagged as the README says.
+# A repository with the files of this folder, tagged as the README says.
 version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' core/package.blood)
 mkdir "$work/release"
 git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf - | tar xf - -C "$work/release"
-cp -R core/vendor "$work/release/core/"
 cd "$work/release"
 git init -q
-git add -Af
+git add -A
 git -c user.name=test -c user.email=test@example.invalid commit -qm release
 git tag "v$version"
 

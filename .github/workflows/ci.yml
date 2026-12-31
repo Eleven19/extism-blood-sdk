@@ -96,7 +96,6 @@ jobs:
           tar xzf "$archive" -C "$RUNNER_TEMP/libextism"
           echo "LIBEXTISM=$RUNNER_TEMP/libextism" >> "$GITHUB_ENV"
 
-      - run: scripts/vendor_wasmtime.sh
       - run: scripts/kernel.sh --check
       - run: blood check
       - run: blood lint

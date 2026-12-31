@@ -95,7 +95,6 @@ Blood program.
 ## Develop
 
 ```sh
-scripts/vendor_wasmtime.sh                   # gets Wasmtime, one time
 blood check && blood lint && blood test
 blood test --asan
 blood test --tsan

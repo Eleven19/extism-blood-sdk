@@ -7,10 +7,21 @@ Package {
     test_caps: [.Clock, .Scheduler]
     ffi: Ffi {
         symbols: ["extism_blood_*"]
+        // scripts/repack_wasmtime.sh makes these files from the official release.
+        archives: [
+            Archive {
+                target: "linux-x64"
+                url: "https://github.com/Eleven19/extism-blood-sdk/releases/download/wasmtime-48.0.12-1/wasmtime-48.0.12-1-linux-x64.tar.gz"
+                sha256: "cba873099d86ec824f5022af6fe550d4f3fed83fba98c79806f8e24a702430ad"
+            }
+            Archive {
+                target: "macos-arm64"
+                url: "https://github.com/Eleven19/extism-blood-sdk/releases/download/wasmtime-48.0.12-1/wasmtime-48.0.12-1-macos-arm64.tar.gz"
+                sha256: "9f5deca8f8fb01d207cef8c862913b14ade91d73325767bbf2586d9be80fb6f7"
+            }
+        ]
         common: Link {
             c_sources: ["shim.c"]
-            include_dirs: ["vendor/include"]
-            lib_dirs: ["vendor/lib"]
             libs: ["wasmtime"]
             c_flags: ["-std=gnu11", "-O2", "-Wall", "-Wextra"]
         }
