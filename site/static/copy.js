@@ -12,3 +12,37 @@ document.querySelectorAll(".code").forEach((figure) => {
   });
   figure.append(button);
 });
+
+// Color theme switcher: "light", "dark", or "system" (follows prefers-color-scheme).
+const themeButtons = document.querySelectorAll("[data-theme-set]");
+const readTheme = () => {
+  try {
+    const saved = localStorage.getItem("theme");
+    return saved === "light" || saved === "dark" ? saved : "system";
+  } catch {
+    return "system";
+  }
+};
+const applyTheme = (mode) => {
+  if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
+  else delete document.documentElement.dataset.theme;
+  themeButtons.forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.themeSet === mode)));
+};
+if (themeButtons.length) {
+  applyTheme(readTheme());
+  themeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.themeSet;
+      try {
+        if (mode === "light" || mode === "dark") localStorage.setItem("theme", mode);
+        else localStorage.removeItem("theme");
+      } catch {
+        // Storage can be blocked in strict privacy modes; still apply for this page view.
+      }
+      applyTheme(mode);
+    });
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key === "theme") applyTheme(readTheme());
+  });
+}
