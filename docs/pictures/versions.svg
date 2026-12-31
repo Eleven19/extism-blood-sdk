@@ -23,7 +23,7 @@
 <!-- Blocked check arrow -->
 <path class="p-line-quiet p-dash" d="M178 96L320 53"/>
 <path class="p-line-ask" d="M312 43L332 63M332 43L312 63"/>
-<text class="p-mid p-code p-ask" x="246" y="38">register: 2</text>
+<text class="p-mid p-code p-ask" x="232" y="32">register: 2</text>
 
 <!-- Plug-in 2: api 1 (works) -->
 <rect class="p-room-plug" x="382" y="118" width="208" height="86" rx="12"/>

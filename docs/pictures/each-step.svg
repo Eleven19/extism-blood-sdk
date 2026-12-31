@@ -1,60 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 442">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 470">
 <!-- Room shadows -->
-<rect class="p-shadow" x="8" y="14" width="154" height="414" rx="14"/>
-<rect class="p-shadow" x="414" y="14" width="180" height="156" rx="14"/>
-<rect class="p-shadow" x="414" y="186" width="180" height="110" rx="14"/>
-<rect class="p-shadow" x="414" y="312" width="180" height="116" rx="14"/>
+<rect class="p-shadow" x="8" y="14" width="154" height="442" rx="14"/>
+<rect class="p-shadow" x="418" y="14" width="176" height="184" rx="14"/>
+<rect class="p-shadow" x="418" y="214" width="176" height="110" rx="14"/>
+<rect class="p-shadow" x="418" y="340" width="176" height="116" rx="14"/>
 
 <!-- Host room on left -->
-<rect class="p-room-host" x="4" y="10" width="154" height="414" rx="14"/>
-<use href="#cast-host" x="32" y="142" width="98" height="125"/>
-<text class="p-mid" x="81" y="296">The host</text>
-<text class="p-mid p-quiet" x="81" y="324">runs each step</text>
+<rect class="p-room-host" x="4" y="10" width="154" height="442" rx="14"/>
+<use href="#cast-host" x="32" y="156" width="98" height="125"/>
+<text class="p-mid" x="81" y="310">The host</text>
+<text class="p-mid p-quiet" x="81" y="338">calls in order</text>
 
 <!-- Jet skis room -->
-<rect class="p-room-plug" x="410" y="10" width="180" height="156" rx="14"/>
-<rect class="p-wall-fill" x="405" y="10" width="10" height="22" rx="2"/>
-<rect class="p-wall-fill" x="405" y="54" width="10" height="22" rx="2"/>
-<rect class="p-wall-fill" x="405" y="96" width="10" height="20" rx="2"/>
-<rect class="p-wall-fill" x="405" y="138" width="10" height="28" rx="2"/>
-<use href="#cast-plugin" x="424" y="36" width="68" height="86"/>
-<text x="502" y="56">Jet skis</text>
-<use href="#cast-jetski" x="502" y="72" width="72" height="45"/>
+<rect class="p-room-plug" x="414" y="10" width="176" height="184" rx="14"/>
+<rect class="p-wall-fill" x="409" y="10" width="10" height="20" rx="2"/>
+<rect class="p-wall-fill" x="409" y="52" width="10" height="20" rx="2"/>
+<rect class="p-wall-fill" x="409" y="94" width="10" height="20" rx="2"/>
+<rect class="p-wall-fill" x="409" y="136" width="10" height="20" rx="2"/>
+<rect class="p-wall-fill" x="409" y="178" width="10" height="16" rx="2"/>
+<use href="#cast-plugin" x="426" y="48" width="66" height="84"/>
+<text x="502" y="68">Jet skis</text>
+<use href="#cast-jetski" x="502" y="84" width="72" height="45"/>
 
 <!-- Inventory room -->
-<rect class="p-room-plug" x="410" y="182" width="180" height="110" rx="14"/>
-<rect class="p-wall-fill" x="405" y="182" width="10" height="42" rx="2"/>
-<rect class="p-wall-fill" x="405" y="248" width="10" height="44" rx="2"/>
-<use href="#cast-plugin" x="426" y="200" width="56" height="71"/>
-<text x="494" y="218">Inventory</text>
-<use href="#cast-boxes" x="498" y="228" width="58" height="45"/>
+<rect class="p-room-plug" x="414" y="210" width="176" height="110" rx="14"/>
+<rect class="p-wall-fill" x="409" y="210" width="10" height="42" rx="2"/>
+<rect class="p-wall-fill" x="409" y="276" width="10" height="44" rx="2"/>
+<use href="#cast-plugin" x="428" y="228" width="56" height="71"/>
+<text x="494" y="246">Inventory</text>
+<use href="#cast-boxes" x="498" y="256" width="58" height="45"/>
 
 <!-- Visa room -->
-<rect class="p-room-plug" x="410" y="308" width="180" height="116" rx="14"/>
-<rect class="p-wall-fill" x="405" y="308" width="10" height="26" rx="2"/>
-<rect class="p-wall-fill" x="405" y="356" width="10" height="22" rx="2"/>
-<rect class="p-wall-fill" x="405" y="398" width="10" height="26" rx="2"/>
-<use href="#cast-plugin" x="426" y="330" width="56" height="71"/>
-<text x="494" y="348">Visa</text>
-<use href="#cast-card" x="498" y="360" width="58" height="40"/>
+<rect class="p-room-plug" x="414" y="336" width="176" height="116" rx="14"/>
+<rect class="p-wall-fill" x="409" y="336" width="10" height="26" rx="2"/>
+<rect class="p-wall-fill" x="409" y="384" width="10" height="22" rx="2"/>
+<rect class="p-wall-fill" x="409" y="426" width="10" height="26" rx="2"/>
+<use href="#cast-plugin" x="428" y="358" width="56" height="71"/>
+<text x="494" y="376">Visa</text>
+<use href="#cast-card" x="498" y="388" width="58" height="40"/>
 
-<!-- Step 1: quote(order) -> price -->
-<path class="p-line-answer" d="M164 42H422" marker-end="url(#cast-to-plugin)"/>
-<text class="p-code p-answer" x="176" y="32">1 quote(order)</text>
-<path class="p-line-ask" d="M420 84H166" marker-end="url(#cast-to-host)"/>
-<text class="p-code p-ask" x="176" y="74">text and price</text>
+<!-- Step 1: quote(order) -> text and price -->
+<path class="p-line-answer" d="M164 40H424" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code p-answer" x="172" y="30">1 quote(order)</text>
+<path class="p-line-ask" d="M422 82H166" marker-end="url(#cast-to-host)"/>
+<text class="p-ask" x="172" y="72">text and price</text>
 
-<!-- Step 4: confirm(receipt) -->
-<path class="p-line-answer" d="M164 128H422" marker-end="url(#cast-to-plugin)"/>
-<text class="p-code p-answer" x="176" y="118">4 confirm(receipt)</text>
+<!-- Step 4: confirm(receipt) -> customer text -->
+<path class="p-line-answer" d="M164 124H424" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code p-answer" x="172" y="114">4 confirm(receipt)</text>
+<path class="p-line-ask" d="M422 166H166" marker-end="url(#cast-to-host)"/>
+<text class="p-ask" x="172" y="156">customer text</text>
 
 <!-- Step 2: take(key, item) -->
-<path class="p-line-answer" d="M164 236H422" marker-end="url(#cast-to-plugin)"/>
-<text class="p-code p-answer" x="176" y="226">2 take(key, item)</text>
+<path class="p-line-answer" d="M164 264H424" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code p-answer" x="172" y="254">2 take(key, item)</text>
 
 <!-- Step 3: pay(key, price) -> receipt -->
-<path class="p-line-answer" d="M164 344H422" marker-end="url(#cast-to-plugin)"/>
-<text class="p-code p-answer" x="176" y="334">3 pay(key, price)</text>
-<path class="p-line-ask" d="M420 388H166" marker-end="url(#cast-to-host)"/>
-<text class="p-code p-ask" x="176" y="378">receipt</text>
+<path class="p-line-answer" d="M164 372H424" marker-end="url(#cast-to-plugin)"/>
+<text class="p-code p-answer" x="172" y="362">3 pay(key, price)</text>
+<path class="p-line-ask" d="M422 416H166" marker-end="url(#cast-to-host)"/>
+<text class="p-code p-ask" x="172" y="406">receipt</text>
 </svg>

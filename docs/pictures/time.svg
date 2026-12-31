@@ -19,18 +19,18 @@
 <!-- Vertical dashed brackets from rental bar to nested service bars -->
 <path class="p-line-quiet p-dash" d="M168 134V162M266 134V162M322 134V162M420 134V162"/>
 
-<!-- Inventory bar: 1 second -->
+<!-- Inventory bar: 1 second (red: plug-in) -->
 <rect class="p-shadow" x="172" y="166" width="98" height="62" rx="10"/>
-<rect class="p-room-host" x="168" y="162" width="98" height="62" rx="10"/>
+<rect class="p-room-plug" x="168" y="162" width="98" height="62" rx="10"/>
 <use href="#cast-boxes" x="196" y="166" width="42" height="32"/>
-<text class="p-mid p-code p-answer" x="217" y="216">1 s</text>
+<text class="p-mid p-code p-ask" x="217" y="216">1 s</text>
 <text class="p-mid" x="217" y="248">Inventory</text>
 
-<!-- Payment bar: 1 second -->
+<!-- Payment bar: 1 second (red: plug-in) -->
 <rect class="p-shadow" x="326" y="166" width="98" height="62" rx="10"/>
-<rect class="p-room-host" x="322" y="162" width="98" height="62" rx="10"/>
+<rect class="p-room-plug" x="322" y="162" width="98" height="62" rx="10"/>
 <use href="#cast-card" x="350" y="168" width="42" height="30"/>
-<text class="p-mid p-code p-answer" x="371" y="216">1 s</text>
+<text class="p-mid p-code p-ask" x="371" y="216">1 s</text>
 <text class="p-mid" x="371" y="248">Payment</text>
 
 <!-- SERVICE_MS label on right -->

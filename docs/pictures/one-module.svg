@@ -7,52 +7,52 @@
 <text class="p-mid p-code" x="78" y="240">card.wasm</text>
 
 <!-- Four arrows + configs to four separate plug-in rooms -->
-<path class="p-line-answer" d="M154 134L224 48H352" marker-end="url(#cast-to-plugin)"/>
-<rect class="p-pill-answer" x="220" y="14" width="114" height="28" rx="10"/>
-<text class="p-mid p-code p-answer" x="277" y="34">visa</text>
+<path class="p-line-answer" d="M154 134L210 48H344" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-pill-answer" x="210" y="14" width="114" height="28" rx="10"/>
+<text class="p-mid p-code p-answer" x="267" y="34">visa</text>
 
-<path class="p-line-answer" d="M154 156L224 134H352" marker-end="url(#cast-to-plugin)"/>
-<rect class="p-pill-answer" x="210" y="100" width="134" height="28" rx="10"/>
-<text class="p-mid p-code p-answer" x="277" y="120">mastercard</text>
+<path class="p-line-answer" d="M154 156L210 134H344" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-pill-answer" x="196" y="100" width="144" height="28" rx="10"/>
+<text class="p-mid p-code p-answer" x="268" y="120">mastercard</text>
 
-<path class="p-line-answer" d="M154 190L224 220H352" marker-end="url(#cast-to-plugin)"/>
-<rect class="p-pill-answer" x="220" y="186" width="114" height="28" rx="10"/>
-<text class="p-mid p-code p-answer" x="277" y="206">amex</text>
+<path class="p-line-answer" d="M154 190L210 220H344" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-pill-answer" x="210" y="186" width="114" height="28" rx="10"/>
+<text class="p-mid p-code p-answer" x="267" y="206">amex</text>
 
-<path class="p-line-answer" d="M154 214L224 306H352" marker-end="url(#cast-to-plugin)"/>
-<rect class="p-pill-answer" x="214" y="272" width="126" height="28" rx="10"/>
-<text class="p-mid p-code p-answer" x="277" y="292">discover</text>
+<path class="p-line-answer" d="M154 214L210 306H344" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-pill-answer" x="204" y="272" width="126" height="28" rx="10"/>
+<text class="p-mid p-code p-answer" x="267" y="292">discover</text>
 
 <!-- Four separate plug-in rooms on right -->
-<rect class="p-shadow" x="366" y="14" width="226" height="72" rx="12"/>
-<rect class="p-room-plug" x="362" y="10" width="226" height="72" rx="12"/>
-<rect class="p-wall-fill" x="357" y="10" width="9" height="26" rx="2"/>
-<rect class="p-wall-fill" x="357" y="56" width="9" height="26" rx="2"/>
-<use href="#cast-plugin" x="378" y="16" width="48" height="61"/>
-<use href="#cast-card" x="432" y="26" width="48" height="34"/>
-<text x="488" y="52">Visa</text>
+<rect class="p-shadow" x="356" y="14" width="236" height="72" rx="12"/>
+<rect class="p-room-plug" x="352" y="10" width="236" height="72" rx="12"/>
+<rect class="p-wall-fill" x="347" y="10" width="9" height="26" rx="2"/>
+<rect class="p-wall-fill" x="347" y="56" width="9" height="26" rx="2"/>
+<use href="#cast-plugin" x="364" y="16" width="46" height="58"/>
+<use href="#cast-card" x="414" y="26" width="44" height="31"/>
+<text x="466" y="52">Visa</text>
 
-<rect class="p-shadow" x="366" y="100" width="226" height="72" rx="12"/>
-<rect class="p-room-plug" x="362" y="96" width="226" height="72" rx="12"/>
-<rect class="p-wall-fill" x="357" y="96" width="9" height="26" rx="2"/>
-<rect class="p-wall-fill" x="357" y="142" width="9" height="26" rx="2"/>
-<use href="#cast-plugin" x="378" y="102" width="48" height="61"/>
-<use href="#cast-card" x="432" y="112" width="48" height="34"/>
-<text x="488" y="138">Mastercard</text>
+<rect class="p-shadow" x="356" y="100" width="236" height="72" rx="12"/>
+<rect class="p-room-plug" x="352" y="96" width="236" height="72" rx="12"/>
+<rect class="p-wall-fill" x="347" y="96" width="9" height="26" rx="2"/>
+<rect class="p-wall-fill" x="347" y="142" width="9" height="26" rx="2"/>
+<use href="#cast-plugin" x="364" y="102" width="46" height="58"/>
+<use href="#cast-card" x="414" y="112" width="44" height="31"/>
+<text x="466" y="138">Mastercard</text>
 
-<rect class="p-shadow" x="366" y="186" width="226" height="72" rx="12"/>
-<rect class="p-room-plug" x="362" y="182" width="226" height="72" rx="12"/>
-<rect class="p-wall-fill" x="357" y="182" width="9" height="26" rx="2"/>
-<rect class="p-wall-fill" x="357" y="228" width="9" height="26" rx="2"/>
-<use href="#cast-plugin" x="378" y="188" width="48" height="61"/>
-<use href="#cast-card" x="432" y="198" width="48" height="34"/>
-<text x="488" y="224">Amex</text>
+<rect class="p-shadow" x="356" y="186" width="236" height="72" rx="12"/>
+<rect class="p-room-plug" x="352" y="182" width="236" height="72" rx="12"/>
+<rect class="p-wall-fill" x="347" y="182" width="9" height="26" rx="2"/>
+<rect class="p-wall-fill" x="347" y="228" width="9" height="26" rx="2"/>
+<use href="#cast-plugin" x="364" y="188" width="46" height="58"/>
+<use href="#cast-card" x="414" y="198" width="44" height="31"/>
+<text x="466" y="224">Amex</text>
 
-<rect class="p-shadow" x="366" y="272" width="226" height="72" rx="12"/>
-<rect class="p-room-plug" x="362" y="268" width="226" height="72" rx="12"/>
-<rect class="p-wall-fill" x="357" y="268" width="9" height="26" rx="2"/>
-<rect class="p-wall-fill" x="357" y="314" width="9" height="26" rx="2"/>
-<use href="#cast-plugin" x="378" y="274" width="48" height="61"/>
-<use href="#cast-card" x="432" y="284" width="48" height="34"/>
-<text x="488" y="310">Discover</text>
+<rect class="p-shadow" x="356" y="272" width="236" height="72" rx="12"/>
+<rect class="p-room-plug" x="352" y="268" width="236" height="72" rx="12"/>
+<rect class="p-wall-fill" x="347" y="268" width="9" height="26" rx="2"/>
+<rect class="p-wall-fill" x="347" y="314" width="9" height="26" rx="2"/>
+<use href="#cast-plugin" x="364" y="274" width="46" height="58"/>
+<use href="#cast-card" x="414" y="284" width="44" height="31"/>
+<text x="466" y="310">Discover</text>
 </svg>

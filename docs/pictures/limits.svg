@@ -1,44 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 306">
 <!-- Shadows -->
-<rect class="p-shadow" x="10" y="38" width="160" height="256" rx="14"/>
-<rect class="p-shadow" x="234" y="38" width="360" height="256" rx="14"/>
+<rect class="p-shadow" x="10" y="38" width="142" height="256" rx="14"/>
+<rect class="p-shadow" x="200" y="38" width="394" height="256" rx="14"/>
 
 <!-- Host room -->
-<rect class="p-room-host" x="6" y="34" width="160" height="256" rx="14"/>
-<path class="p-shine-soft" d="M20 36H152Q164 36 164 48V54H8V48Q8 36 20 36Z"/>
-<use href="#cast-host" x="37" y="96" width="98" height="125"/>
-<text class="p-mid" x="86" y="256">The host</text>
+<rect class="p-room-host" x="6" y="34" width="142" height="256" rx="14"/>
+<path class="p-shine-soft" d="M20 36H134Q146 36 146 48V54H8V48Q8 36 20 36Z"/>
+<use href="#cast-host" x="30" y="96" width="94" height="120"/>
+<text class="p-mid" x="77" y="256">The host</text>
 
 <!-- Plug-in room with ceiling beam and wall clock -->
-<rect class="p-room-plug" x="230" y="34" width="360" height="256" rx="14"/>
+<rect class="p-room-plug" x="196" y="34" width="394" height="256" rx="14"/>
 
 <!-- Heavy ceiling beam: with_max_pages -->
-<rect class="p-wall-fill" x="226" y="32" width="368" height="14" rx="4"/>
-<rect class="p-wall-hi" x="228" y="33" width="364" height="4" rx="2"/>
-<text class="p-mid p-code" x="410" y="22">with_max_pages</text>
+<rect class="p-wall-fill" x="192" y="32" width="402" height="14" rx="4"/>
+<rect class="p-wall-hi" x="194" y="33" width="398" height="4" rx="2"/>
+<text class="p-mid p-code" x="394" y="22">with_max_pages</text>
 
 <!-- Memory ceiling arrows -->
-<path class="p-line-ask" d="M268 114V56" marker-end="url(#cast-to-host)"/>
-<path class="p-line-ask" d="M254 54H282"/>
-<text class="p-mid" x="268" y="138">Ceiling</text>
+<path class="p-line-ask" d="M248 114V56" marker-end="url(#cast-to-host)"/>
+<path class="p-line-ask" d="M234 54H262"/>
+<text class="p-mid" x="248" y="138">Ceiling</text>
 
 <!-- Wall on left of plug-in room -->
-<rect class="p-wall-fill" x="226" y="32" width="11" height="114" rx="3"/>
-<rect class="p-wall-hi" x="227" y="33" width="3" height="112" rx="1.5"/>
-<rect class="p-wall-fill" x="226" y="176" width="11" height="114" rx="3"/>
-<rect class="p-wall-hi" x="227" y="177" width="3" height="112" rx="1.5"/>
+<rect class="p-wall-fill" x="192" y="32" width="11" height="114" rx="3"/>
+<rect class="p-wall-hi" x="193" y="33" width="3" height="112" rx="1.5"/>
+<rect class="p-wall-fill" x="192" y="176" width="11" height="114" rx="3"/>
+<rect class="p-wall-hi" x="193" y="177" width="3" height="112" rx="1.5"/>
 
-<!-- Plug-in running in a circle, stopped -->
-<path class="p-line-ask p-dash" d="M320 126A54 54 0 1 1 320 202" marker-end="url(#cast-to-host)"/>
-<use href="#cast-plugin-asleep" x="318" y="106" width="90" height="114"/>
-<text class="p-mid" x="364" y="266">Stopped at the limit</text>
+<!-- Plug-in running in a circle, stopped (arc avoids Zz) -->
+<path class="p-line-ask p-dash" d="M352 104A56 56 0 1 0 388 196" marker-end="url(#cast-to-host)"/>
+<use href="#cast-plugin-asleep" x="304" y="106" width="88" height="112"/>
+<text class="p-mid" x="348" y="266">Stopped at the limit</text>
 
-<!-- Clock on right wall: with_timeout_ms -->
-<use href="#cast-clock" x="480" y="76" width="72" height="72"/>
-<text class="p-mid p-code" x="506" y="176">with_timeout_ms</text>
-<rect class="p-pill-ask" x="462" y="196" width="108" height="34" rx="10"/>
-<text class="p-mid p-code p-ask" x="516" y="219">Timeout</text>
+<!-- Clock on right wall: with_timeout_ms (all centered on x=496) -->
+<use href="#cast-clock" x="460" y="74" width="72" height="72"/>
+<text class="p-mid p-code" x="496" y="174">with_timeout_ms</text>
+<rect class="p-pill-ask" x="440" y="194" width="112" height="34" rx="10"/>
+<text class="p-mid p-code p-ask" x="496" y="217">Timeout</text>
 
 <!-- Call arrow through hatch -->
-<path class="p-line-answer" d="M170 160H244" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M152 160H216" marker-end="url(#cast-to-plugin)"/>
 </svg>

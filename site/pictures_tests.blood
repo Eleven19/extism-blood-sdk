@@ -62,8 +62,10 @@ priv fn problem_with(content: str) -> str {
 test "refuses a picture that is not correct" {
     for (content, problem) in [
         ("<path fill=\"red\"/>", "the picture has fill=")
+        ("<path\nfill=\"red\"/>", "the picture has fill=")
         ("<path fill=\"url(other.svg#a)\"/>", "the picture has fill=")
         ("<stop stop-color=\"red\"/>", "the picture has stop-color=")
+        ("<use xlink:href=\"other.svg#a\"/>", "the picture has xlink:href=")
         ("<path fill=\"url(#cast-ghost)\"/>", "cast-ghost is not in the cast")
         ("<path stroke=\"red\"/>", "the picture has stroke=")
         ("<path style=\"x\"/>", "the picture has style=")
@@ -90,6 +92,8 @@ test "refuses a picture with a wrong frame" {
     assert wide is .Err(broken) && broken.problem == "the picture is wider than 600"
     let other = try check_picture("wall", "<svg viewBox=\"0 0 600 200\"></svg>", cast)
     assert other is .Err(broken) && broken.problem.starts_with("the picture must start with")
+    let extra = try check_picture("wall", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 200\" fill=\"red\"></svg>", cast)
+    assert extra is .Err(broken) && broken.problem.starts_with("the picture must start with")
 }
 
 /// The problem of a page, for a repository with the picture `wall`.

@@ -29,7 +29,7 @@ const WIDEST: u64 = 600
 priv fn refused_parts() -> Vec<str> {
     [
         "<style", "<script", "<image", "<foreignObject", "stroke=", "stroke-width=", "style=", "color=", "stop-color="
-        "font-size=", "font-family=", "font-weight=", "onload=", "onclick="
+        "font-size=", "font-family=", "font-weight=", "onload=", "onclick=", "xlink:href="
     ]
 }
 
@@ -72,7 +72,15 @@ pub fn check_picture(name: str, text: str, cast: Map<str, str>) -> Drawing fails
     let parts = std.text.split_once(inner, "\">") catch { std.NotFound { .. } => {
         fail Broken { page, problem: "the picture must start with ${start}W H\"> and end with </svg>" }
     } }
-    let width = std.text.parse_u64(parts.before.split(" ")[0]) ?? WIDEST + 1
+    let box_parts = parts.before.split(" ")
+    if box_parts.len() != 2 {
+        fail Broken { page, problem: "the picture must start with ${start}W H\"> and end with </svg>" }
+    }
+    let width = std.text.parse_u64(box_parts[0]) ?? WIDEST + 1
+    let height = std.text.parse_u64(box_parts[1]) ?? 0
+    if height == 0 || "$width $height" != parts.before {
+        fail Broken { page, problem: "the picture must start with ${start}W H\"> and end with </svg>" }
+    }
     if width > WIDEST { fail Broken { page, problem: "the picture is wider than $WIDEST" } }
     if parts.after.contains(" id=") { fail Broken { page, problem: "the picture has id=" } }
     check_drawing(name, parts.after, cast)?
@@ -82,11 +90,12 @@ pub fn check_picture(name: str, text: str, cast: Map<str, str>) -> Drawing fails
 /// Checks what a picture and the cast have in common.
 priv fn check_drawing(name: str, text: str, cast: Map<str, str>) fails { Broken } {
     let page = "docs/pictures/$name.svg"
+    let flat = text.replace("\n", " ").replace("\r", " ").replace("\t", " ")
     for part in refused_parts() {
-        let found = if part.starts_with("<") { text.contains(part) } else { text.contains(" $part") }
+        let found = if part.starts_with("<") { flat.contains(part) } else { flat.contains(" $part") }
         if found { fail Broken { page, problem: "the picture has $part" } }
     }
-    if text.replace(" fill=\"url(#cast-", " ").contains(" fill=") {
+    if flat.replace(" fill=\"url(#cast-", " ").contains(" fill=") {
         fail Broken { page, problem: "the picture has fill=" }
     }
     if open_tag(text) is .Some(problem) { fail Broken { page, problem } }

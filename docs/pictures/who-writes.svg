@@ -10,41 +10,42 @@
 <text class="p-mid p-ask" x="542" y="340">asks</text>
 
 <!-- Center: Payment form card -->
-<rect class="p-shadow" x="180" y="14" width="244" height="362" rx="14"/>
-<rect class="p-room-plain" x="176" y="10" width="244" height="362" rx="14"/>
-<rect class="p-answer-mid" x="176" y="10" width="244" height="44" rx="14"/>
-<rect class="p-answer-mid" x="176" y="34" width="244" height="20"/>
-<text class="p-mid p-code p-on-answer" x="298" y="38">Payment</text>
+<rect class="p-shadow" x="176" y="14" width="232" height="362" rx="14"/>
+<rect class="p-room-plain" x="172" y="10" width="232" height="362" rx="14"/>
+<rect class="p-answer-mid" x="172" y="10" width="232" height="44" rx="14"/>
+<rect class="p-answer-mid" x="172" y="34" width="232" height="20"/>
+<text class="p-mid p-code p-on-answer" x="288" y="38">Payment</text>
 
 <!-- 5 host-written fields -->
-<rect class="p-pill-answer" x="192" y="68" width="212" height="38" rx="8"/>
-<text class="p-mid p-code p-answer" x="298" y="93">key</text>
+<rect class="p-pill-answer" x="188" y="68" width="200" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="288" y="93">key</text>
 
-<rect class="p-pill-answer" x="192" y="116" width="212" height="38" rx="8"/>
-<text class="p-mid p-code p-answer" x="298" y="141">seller</text>
+<rect class="p-pill-answer" x="188" y="116" width="200" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="288" y="141">seller</text>
 
-<rect class="p-pill-answer" x="192" y="164" width="212" height="38" rx="8"/>
-<text class="p-mid p-code p-answer" x="298" y="189">customer</text>
+<rect class="p-pill-answer" x="188" y="164" width="200" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="288" y="189">customer</text>
 
-<rect class="p-pill-answer" x="192" y="212" width="212" height="38" rx="8"/>
-<text class="p-mid p-code p-answer" x="298" y="237">fields</text>
+<rect class="p-pill-answer" x="188" y="212" width="200" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="288" y="237">fields</text>
 
-<rect class="p-pill-answer" x="192" y="260" width="212" height="38" rx="8"/>
-<text class="p-mid p-code p-answer" x="298" y="285">cents</text>
+<rect class="p-pill-answer" x="188" y="260" width="200" height="38" rx="8"/>
+<text class="p-mid p-code p-answer" x="288" y="285">cents</text>
 
 <!-- 1 rental-written field -->
-<rect class="p-pill-ask" x="192" y="316" width="212" height="38" rx="8"/>
-<text class="p-mid p-code p-ask" x="298" y="341">what</text>
+<rect class="p-pill-ask" x="188" y="316" width="200" height="38" rx="8"/>
+<text class="p-mid p-code p-ask" x="288" y="341">what</text>
 
-<!-- Host bracket & arrows to top 5 fields -->
-<path class="p-line-answer" d="M110 172H134M134 87V279M134 87H184M134 135H184M134 183H184M134 231H184M134 279H184" marker-end="url(#cast-to-plugin)"/>
-<path class="p-line-answer" d="M134 87H184" marker-end="url(#cast-to-plugin)"/>
-<path class="p-line-answer" d="M134 135H184" marker-end="url(#cast-to-plugin)"/>
-<path class="p-line-answer" d="M134 183H184" marker-end="url(#cast-to-plugin)"/>
-<path class="p-line-answer" d="M134 231H184" marker-end="url(#cast-to-plugin)"/>
+<!-- Host bracket & arrows to top 5 fields (no duplicate paths) -->
+<path class="p-line-answer" d="M110 172H132M132 87V279"/>
+<path class="p-line-answer" d="M132 87H180" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M132 135H180" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M132 183H180" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M132 231H180" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-answer" d="M132 279H180" marker-end="url(#cast-to-plugin)"/>
 
-<!-- Rental arrow to what, and dashed compare arrow to cents -->
-<path class="p-line-ask p-dash" d="M492 279H414" marker-end="url(#cast-to-host)"/>
-<text class="p-mid p-quiet" x="456" y="268">checks</text>
-<path class="p-line-ask" d="M492 335H414" marker-end="url(#cast-to-host)"/>
+<!-- Rental arrow to what, and dashed compare arrow to cents (host checks) -->
+<path class="p-line-ask p-dash" d="M492 279H402" marker-end="url(#cast-to-host)"/>
+<text class="p-mid p-quiet" x="450" y="266">host checks</text>
+<path class="p-line-ask" d="M492 335H402" marker-end="url(#cast-to-host)"/>
 </svg>

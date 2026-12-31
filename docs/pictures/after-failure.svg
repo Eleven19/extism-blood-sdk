@@ -1,36 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 356">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 374">
 <!-- Left card: After Plugin error -->
-<rect class="p-shadow" x="10" y="14" width="280" height="252" rx="14"/>
-<rect class="p-room-plug" x="6" y="10" width="280" height="252" rx="14"/>
-<path class="p-shine-soft" d="M20 12H272Q284 12 284 24V30H8V24Q8 12 20 12Z"/>
-<text class="p-mid" x="146" y="38">After Plugin</text>
+<rect class="p-shadow" x="10" y="14" width="280" height="270" rx="14"/>
+<rect class="p-room-plug" x="6" y="10" width="280" height="270" rx="14"/>
+<text class="p-mid" x="146" y="40">After Plugin</text>
 
 <use href="#cast-plugin-sorry" x="26" y="64" width="84" height="107"/>
-<path class="p-line-answer" d="M116 118H170" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line" d="M116 118H170" marker-end="url(#cast-plain)"/>
 <text class="p-mid" x="143" y="106">next</text>
 <use href="#cast-plugin" x="176" y="64" width="84" height="107"/>
 
-<rect class="p-pill" x="34" y="198" width="224" height="44" rx="10"/>
-<text class="p-mid" x="146" y="226">Same instance and memory</text>
+<rect class="p-pill" x="24" y="196" width="244" height="64" rx="12"/>
+<text class="p-mid" x="146" y="222">Same instance,</text>
+<text class="p-mid" x="146" y="247">keeps its memory</text>
 
 <!-- Right card: After Trap or Timeout -->
-<rect class="p-shadow" x="314" y="14" width="280" height="252" rx="14"/>
-<rect class="p-room-plug" x="310" y="10" width="280" height="252" rx="14"/>
-<path class="p-shine-soft" d="M324 12H576Q588 12 588 24V30H312V24Q312 12 324 12Z"/>
-<text class="p-mid" x="450" y="38">After Trap or Timeout</text>
+<rect class="p-shadow" x="314" y="14" width="280" height="270" rx="14"/>
+<rect class="p-room-plug" x="310" y="10" width="280" height="270" rx="14"/>
+<text class="p-mid" x="450" y="40">After Trap or Timeout</text>
 
 <use href="#cast-plugin-broken" x="330" y="64" width="84" height="107"/>
-<path class="p-line-ask" d="M420 118H474" marker-end="url(#cast-to-host)"/>
+<path class="p-line" d="M420 118H474" marker-end="url(#cast-plain)"/>
 <text class="p-mid" x="447" y="106">new</text>
 <use href="#cast-plugin" x="480" y="64" width="84" height="107"/>
 
-<rect class="p-pill" x="338" y="198" width="224" height="44" rx="10"/>
-<text class="p-mid" x="450" y="226">Fresh instance and memory</text>
+<rect class="p-pill" x="328" y="196" width="244" height="64" rx="12"/>
+<text class="p-mid" x="450" y="222">New instance,</text>
+<text class="p-mid" x="450" y="247">fresh memory</text>
 
 <!-- Shared bottom bar: config and variables stay -->
-<rect class="p-shadow" x="10" y="284" width="584" height="62" rx="12"/>
-<rect class="p-room-host" x="6" y="280" width="584" height="62" rx="12"/>
-<use href="#cast-sign" x="28" y="287" width="58" height="46"/>
-<use href="#cast-notebook" x="518" y="285" width="44" height="50"/>
-<text class="p-mid" x="300" y="317">Config and variables stay in both cases</text>
+<rect class="p-shadow" x="10" y="302" width="584" height="62" rx="12"/>
+<rect class="p-room-host" x="6" y="298" width="584" height="62" rx="12"/>
+<use href="#cast-sign" x="24" y="305" width="58" height="46"/>
+<use href="#cast-notebook" x="522" y="303" width="44" height="50"/>
+<text class="p-mid" x="300" y="335">Config and variables stay in both</text>
 </svg>

@@ -34,7 +34,8 @@
 <!-- Bottom: Variables notebook inside the plug-in room -->
 <use href="#cast-notebook" x="352" y="198" width="60" height="68"/>
 <text class="p-mid" x="382" y="186">Variables</text>
-<path class="p-line-ask" d="M474 232H420" marker-end="url(#cast-to-host)"/>
+<path class="p-line-ask" d="M474 224H420" marker-end="url(#cast-to-host)"/>
+<path class="p-line-ask" d="M420 242H474" marker-end="url(#cast-to-host)"/>
 <text class="p-mid p-ask" x="454" y="298">reads and writes</text>
 
 <!-- Blocked on host side -->

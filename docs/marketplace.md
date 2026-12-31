@@ -45,10 +45,10 @@ Look at three of these answers:
 
 A plug-in cannot call another plug-in. It asks the host, and the host asks the other one:
 
-![Ada wants a jet ski for two hours, and asks the host to book it. 1. The host calls book of the plug-in for jet skis. 2. The
-plug-in asks the host to hold a unit. 3. The host calls take of the inventory. 4. The plug-in asks the host to charge 180.00.
-5. The host calls pay of the plug-in Discover. 6. Discover gives the receipt discover-1 back. 7. The plug-in for jet skis
-says that it is booked. All arrows start or end at the host.](pictures/booking.svg)
+![Ada wants a jet ski for two hours and sends book to the host. Through the wall, the host calls book (1) on Jet skis; Jet
+skis asks the host for hold (2), and the host calls take (3) on Inventory. Jet skis then asks the host for charge 180.00 (4),
+the host calls pay 180.00 (5) on Discover and gets receipt discover-1 (6), and Jet skis returns booked (7). All arrows start
+or end at the host.](pictures/booking.svg)
 
 There are two ways to share a plug-in here:
 
