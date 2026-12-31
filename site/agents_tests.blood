@@ -1,0 +1,73 @@
+namespace site
+
+const FOR_PEOPLE: str = r#"# A
+
+See [Calls](calls.md#use-json), [top](#a) and [out](https://a.test/x.md).
+
+![Ada books
+a boat.](pictures/booking.svg)
+
+```blood a.blood#run
+//@ a.blood#run
+let x = "[a](calls.md) ![b](pictures/b.svg)"
+```
+
+- [Over
+  two lines](trust.md)
+"#
+
+const FOR_AGENTS: str = r#"# A
+
+See [Calls](../calls/index.html.md#use-json), [top](#a) and [out](https://a.test/x.md).
+
+Picture: Ada books a boat.
+
+```blood a.blood#run
+let x = "[a](calls.md) ![b](pictures/b.svg)"
+```
+
+- [Over
+  two lines](../trust/index.html.md)
+"#
+
+test "makes a page for agents" {
+    assert markdown_page(FOR_PEOPLE) == FOR_AGENTS
+}
+
+test "lists each page for agents" {
+    let text = llms("1.2.3", "0.0.9")
+    assert text.starts_with("# extism-blood-sdk\n\n> ")
+    assert text.contains("version 1.2.3, for Blood 0.0.9")
+    let from: u64 = 0
+    for section in sections() {
+        from = text.find_from("\n## ${section.title}\n\n", from) ?? { fail Broken { page: section.title.clone(), problem: "is not in llms.txt" } }
+        for page in section.pages {
+            from = text.find_from("\n- [${page.title}](${page.slug}/index.html.md): ${page.summary}\n", from) ?? {
+                fail Broken { page: page.slug.clone(), problem: "is not in llms.txt" }
+            }
+        }
+    }
+    let _ = text.find_from("\n## Related\n", from)?
+}
+
+/// The problem of the links, if `llms.txt` and the page `a` for agents have these texts.
+priv fn agent_problem(list: str, page: str) -> str {
+    let files = [
+        page_file("a/index.html", "<h2 id=\"x\">X</h2>")
+        page_file("a/index.html.md", page)
+        page_file("llms.txt", list)
+    ]
+    match try check_markdown_links(files) {
+        .Ok(_) => "none"
+        .Err(broken) => "${broken.page}: ${broken.problem}"
+    }
+}
+
+test "refuses links of Markdown files that go nowhere" {
+    assert agent_problem("[a](a/index.html.md) [b](a/index.html.md#x) [c](https://a.test/)", "[a](../a/index.html.md#x) [b](#x)") == "none"
+    assert agent_problem("[a](b/index.html.md)", "") == "llms.txt: the link b/index.html.md goes nowhere"
+    assert agent_problem("[a](a/index.html.md#y)", "") == "llms.txt: the link a/index.html.md#y goes nowhere"
+    assert agent_problem("", "[a](#y)") == "a/index.html.md: the link #y goes nowhere"
+    assert agent_problem("", "[a](a/index.html.md)") == "a/index.html.md: the link a/index.html.md goes nowhere"
+    assert agent_problem("", "```text\n[a](b.md)\n```\n") == "none"
+}

@@ -20,6 +20,7 @@ pub fn main() -> u8 {
             let options = cli.parse<Options>(std.os.args())?
             let files = site_files(options.root, options.base)?
             check_links(files, options.base)?
+            check_markdown_links(files)?
             match options.out {
                 .Some(dir) => write(files, dir)?
                 .None => serve(move files, options.base, options.port)?

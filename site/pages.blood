@@ -85,7 +85,7 @@ pub fn site_files(root: str, base: str) -> Vec<File> needs { std.sys.Fs } fails 
     let files: Vec<File> = []
     files.push(html_file("index.html", home_page(root, base)?))
     files.push(html_file("404.html", missing_page(base)))
-    let version = package_version(root)?
+    let version = field_of("core/package.blood", "version", root)?
     let pages: Vec<Page> = []
     for section in sections() { for page in section.pages { pages.push(page.clone()) } }
     let pictures = read_pictures(root)?
@@ -93,13 +93,22 @@ pub fn site_files(root: str, base: str) -> Vec<File> needs { std.sys.Fs } fails 
     for i in 0..pages.len() {
         let page = pages[i].clone()
         let text = page_text(page.slug, root)?.replace("{version}", version)
-        let body = render(include_code(text, page.slug, root)?, base)
+        let markdown = include_code(text, page.slug, root)?
+        files.push(File {
+            path: "${page.slug}/index.html.md", media_type: "text/markdown; charset=utf-8"
+            bytes: std.bytes.of_str(markdown_page(markdown))
+        })
+        let body = render(markdown, base)
         body.html = pictures.place(body.html, page.slug, mut used)?
         let before: Option<Page> = if i > 0 { Option.Some(pages[i - 1].clone()) } else { .None }
         let after: Option<Page> = if i + 1 < pages.len() { Option.Some(pages[i + 1].clone()) } else { .None }
         files.push(html_file("${page.slug}/index.html", guide_page(page, body, before, after, base)))
     }
     check_used(pictures, used)?
+    files.push(File {
+        path: "llms.txt", media_type: "text/plain; charset=utf-8"
+        bytes: std.bytes.of_str(llms(version, field_of("workspace.blood", "toolchain", root)?))
+    })
     for (name, media_type) in static_files() {
         let bytes = read(std.path.join(root, "site/static/$name"))?
         files.push(File { path: name.clone(), media_type: media_type.clone(), bytes })
@@ -124,13 +133,13 @@ priv fn read_text(path: str) -> str needs { std.sys.Fs } fails { Broken } {
     } }
 }
 
-/// The version in the `package.blood` of the package. A guide writes it as `{version}`.
-priv fn package_version(root: str) -> str needs { std.sys.Fs } fails { Broken } {
-    for line in read_text(std.path.join(root, "core/package.blood"))?.lines() {
-        let field = std.text.split_once(line, "version: \"") catch { std.NotFound { .. } => continue }
+/// The text of the field `name` in a package file, such as the version. A guide writes that as `{version}`.
+priv fn field_of(file: str, name: str, root: str) -> str needs { std.sys.Fs } fails { Broken } {
+    for line in read_text(std.path.join(root, file))?.lines() {
+        let field = std.text.split_once(line, "$name: \"") catch { std.NotFound { .. } => continue }
         return std.text.strip_suffix(field.after, "\"") ?? continue
     }
-    fail Broken { page: "core/package.blood", problem: "there is no version" }
+    fail Broken { page: file.clone(), problem: "there is no $name" }
 }
 
 /// The Markdown of a page.

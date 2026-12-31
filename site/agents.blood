@@ -1,0 +1,116 @@
+/// The site for AI agents: `llms.txt`, and each page as Markdown.
+///
+/// The files in `docs` are not enough for an agent, because the site puts the code into them. The
+/// convention is https://llmstxt.org: the Markdown version of `start/` is `start/index.html.md`.
+namespace site
+
+/// One part of a Markdown text: a code block with its fences, or what is between two of them.
+priv struct Part {
+    priv is_code: bool
+    priv text: str
+}
+
+priv fn parts_of(markdown: str) -> Vec<Part> {
+    let parts: Vec<Part> = []
+    let lines: Vec<str> = []
+    let is_code = false
+    for line in markdown.lines() {
+        let fence = line.starts_with("```")
+        if fence && !is_code && !lines.is_empty() {
+            parts.push(Part { is_code: false, text: std.text.join(lines, "\n") })
+            lines.clear()
+        }
+        lines.push(line.clone())
+        if fence && is_code {
+            parts.push(Part { is_code: true, text: std.text.join(lines, "\n") })
+            lines.clear()
+        }
+        if fence { is_code = !is_code }
+    }
+    if !lines.is_empty() { parts.push(Part { is_code, text: std.text.join(lines, "\n") }) }
+    parts
+}
+
+/// The version of a page for agents. `markdown` has its code already, from [[include_code]]. A
+/// picture becomes its description, and a link to a page goes to the Markdown version of that page.
+pub fn markdown_page(markdown: str) -> str {
+    let out: Vec<str> = []
+    for part in parts_of(markdown) {
+        if part.is_code {
+            out.push(std.text.join(part.text.lines().filter({ l => !l.starts_with("//@ ") }), "\n"))
+            continue
+        }
+        let text = replace_between(part.text, "![", ".svg)", { inner =>
+            "Picture: ${inner.split("](")[0].replace("\n", " ")}"
+        })
+        out.push(replace_between(text, "](", ")", { href => "](${agent_link(href)})" }))
+    }
+    "${std.text.join(out, "\n")}\n"
+}
+
+/// The address of a link, seen from the Markdown version of a page.
+priv fn agent_link(href: str) -> str {
+    if href.starts_with("#") || href.contains("://") { return href.clone() }
+    let parts = href.split("#")
+    let slug = std.text.strip_suffix(parts[0], ".md") catch { std.NotFound { .. } => return href.clone() }
+    let anchor = if parts.len() > 1 { "#${parts[1]}" } else { "" }
+    "../$slug/index.html.md$anchor"
+}
+
+/// The text of `llms.txt`: what an agent must know first, and the list of all pages.
+pub fn llms(version: str, toolchain: str) -> str {
+    let out = """
+        # extism-blood-sdk
+
+        > An Extism host SDK for the Blood language, on Wasmtime. A Blood program loads WebAssembly plug-ins, calls them, and decides what they can do.
+
+        - This is version $version, for Blood $toolchain. Both are experimental.
+        - It works on Linux x86-64 and on macOS with an Apple chip.
+        - Each page below is Markdown with its complete code. The files in `docs` of the repository do not have the code.
+        - The code blocks name their file in the repository. Tests compile these files.
+        - All payments in the marketplace example are simulations.
+
+        """
+    for section in sections() {
+        out.push("\n## ${section.title}\n\n")
+        for page in section.pages { out.push("- [${page.title}](${page.slug}/index.html.md): ${page.summary}\n") }
+    }
+    out.push("\n## Related\n\n")
+    out.push("- [extism-blood-pdk](https://eleven19.github.io/extism-blood-pdk/): Write a plug-in in Blood.\n")
+    out.push("- [The repository]($REPOSITORY): The source of the packages, the examples and this site.\n")
+    out.push("- [Extism](https://extism.org/docs/overview): The plug-in system that this SDK is for.\n")
+    out
+}
+
+/// Refuses a link in `llms.txt` or in a Markdown page that goes to a file or a heading that is not there.
+pub fn check_markdown_links(files: [File]) fails { Broken } {
+    let texts = Map.new<str, str>()
+    for file in files { texts.insert(file.path.clone(), std.text.from_utf8_lossy(file.bytes)) }
+    for file in files {
+        if !file.path.ends_with(".md") && file.path != "llms.txt" { continue }
+        for part in parts_of(texts.get(file.path) ?? "") {
+            if part.is_code { continue }
+            let _ = replace_between(part.text, "](", ")", { href =>
+                if !href.contains("://") && !leads_somewhere(href, file.path, texts) {
+                    fail Broken { page: file.path.clone(), problem: "the link $href goes nowhere" }
+                }
+                ""
+            })?
+        }
+    }
+}
+
+priv fn leads_somewhere(href: str, page: str, texts: Map<str, str>) -> bool {
+    let parts = href.split("#")
+    let folder = std.path.parent(page) ?? ""
+    let path = if parts[0].is_empty() {
+        page.clone()
+    } else {
+        std.text.strip_prefix(parts[0], "../") ?? std.path.join(folder, parts[0])
+    }
+    if !texts.contains(path) { return false }
+    if parts.len() == 1 { return true }
+    // The headings have their ids in the HTML version of the page.
+    let html = texts.get(std.text.strip_suffix(path, ".md") ?? path) ?? ""
+    html.contains(" id=\"${parts[1]}\"")
+}

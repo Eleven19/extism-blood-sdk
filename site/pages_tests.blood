@@ -47,11 +47,28 @@ test "makes the complete site, and each link goes somewhere" {
         let files = site_files("..", "/extism-blood-sdk")?
         check_links(files, "/extism-blood-sdk")?
         assert files.any({ f => f.path == "index.html" }) && files.any({ f => f.path == "copy.js" })
+        check_markdown_links(files)?
         for file in files {
             if file.path.ends_with(".html") {
                 let text = std.text.from_utf8_lossy(file.bytes)
                 assert !text.contains("{version}") && !text.contains("extism-blood-pdk\"")
+                assert text.contains("<link rel=\"describedby\" type=\"text/plain\" href=\"/extism-blood-sdk/llms.txt\">")
             }
         }
+        let texts = Map.new<str, str>()
+        let types = Map.new<str, str>()
+        for file in files {
+            types.insert(file.path.clone(), file.media_type.clone())
+            texts.insert(file.path.clone(), std.text.from_utf8_lossy(file.bytes))
+        }
+        assert types.get("llms.txt")? == "text/plain; charset=utf-8"
+        for section in sections() { for page in section.pages {
+            let path = "${page.slug}/index.html.md"
+            assert types.get(path)? == "text/markdown; charset=utf-8"
+            let text = texts.get(path) ?? ""
+            assert text.starts_with("# ") && !text.contains("{version}") && !text.contains("//@ ") && !text.contains("](pictures/")
+            let html = texts.get("${page.slug}/index.html") ?? ""
+            assert html.contains("<link rel=\"alternate\" type=\"text/markdown\" href=\"/extism-blood-sdk/$path\">")
+        } }
     }
 }

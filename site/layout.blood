@@ -11,6 +11,9 @@ priv struct Meta {
 
 /// A complete page.
 priv fn shell(meta: Meta, base: str, content: html.Html) -> html.Html {
+    let markdown = html.when(!meta.slug.is_empty(), { =>
+        html"<link rel=\"alternate\" type=\"text/markdown\" href=\"$base/${meta.slug}/index.html.md\">"
+    })
     html"""
     <!DOCTYPE html>
     <html lang="en">
@@ -23,6 +26,8 @@ priv fn shell(meta: Meta, base: str, content: html.Html) -> html.Html {
     <link rel="icon" href="$base/icon.svg" type="image/svg+xml">
     <link rel="preload" href="$base/next.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="$base/style.css">
+    <link rel="describedby" type="text/plain" href="$base/llms.txt">
+    $markdown
     <script type="module" src="$base/copy.js"></script>
     </head>
     <body>
@@ -40,7 +45,8 @@ priv fn shell(meta: Meta, base: str, content: html.Html) -> html.Html {
     <footer>
     <p>A community project for <a href="https://extism.org">Extism</a> and
     <a href="https://github.com/anomalyco/blood">Blood</a>. It is not an official package of either.
-    Apache-2.0. This site is a Blood program: <a href="$REPOSITORY/tree/main/site">read its source</a>.</p>
+    Apache-2.0. This site is a Blood program: <a href="$REPOSITORY/tree/main/site">read its source</a>.
+    For AI agents: <a href="$base/llms.txt">llms.txt</a>.</p>
     </footer>
     </body>
     </html>

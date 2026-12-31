@@ -75,9 +75,11 @@ This uses Blood's own HTTP client and TLS. Nobody has audited them, and with `ex
 
 ## Documentation
 
-The guides are in [`docs`](docs), from [Start a host](docs/start.md) to [Troubleshooting](docs/troubleshooting.md). To read them as
-a site with an API reference, clone this repository, run `scripts/site.sh`, and open <http://localhost:8080>. The site is a
-Blood program.
+Read the guides and the API reference at <https://eleven19.github.io/extism-blood-sdk/>. AI agents start with
+[`llms.txt`](https://eleven19.github.io/extism-blood-sdk/llms.txt), which lists each page as Markdown with its complete code.
+
+The site is a Blood program, and makes its pages from [`docs`](docs). To see it on your computer, run `scripts/site.sh`, and
+open <http://localhost:8080>.
 
 ## What it supports
 
@@ -113,6 +115,12 @@ script skips what is not installed.
 To add a page to the site, write `docs/NAME.md`, and add it to `sections` in [`site/pages.blood`](site/pages.blood). A code block
 that starts with ```` ```blood docs/snippets/calls.blood#best ```` takes its code from that file, so the tests compile it. The build
 stops if a link goes nowhere.
+
+To add a picture, write `docs/pictures/NAME.svg`, and put `![DESCRIPTION](pictures/NAME.svg)` into a paragraph of its own. The
+description is all that a screen reader and an agent get, so say what occurs in the picture. The characters are in
+[`cast.svg`](docs/pictures/cast.svg), and the colors are classes in [`style.css`](site/static/style.css). Red is what a plug-in
+asks, and blue is what the host answers. The build stops if a picture has a color of its own, is wider than 600, or is on no
+page.
 
 ## License
 
