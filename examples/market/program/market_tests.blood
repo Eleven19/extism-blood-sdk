@@ -1,0 +1,65 @@
+namespace market
+
+priv fn fields(name: str, value: str) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    out.insert(name.clone(), value.clone())
+    out
+}
+
+/// The message for a line that is not a command, or an empty text.
+priv fn problem(line: str) -> str { match try parse(line) { .Ok(_) => "", .Err(e) => e.message.clone() } }
+
+test "reads the commands" {
+    assert parse("offers")? == Command.Offers
+    assert parse("  methods ")? == Command.Methods
+    assert parse("terms boats/a")? == Command.Terms { offer: "boats/a" }
+    assert parse("return b-1")? == Command.Return { key: "b-1" }
+    assert parse("help")? == Command.Help
+    assert parse("quit")? == Command.Quit
+    assert parse("")? == Command.Nothing
+    assert parse(" # a comment \"")? == Command.Nothing
+}
+
+test "keeps the fields of the payment apart" {
+    assert parse("book jetskis/sport 2 Ada visa licence=NO-123 pay.number=4242424242424242")? == Command.Book {
+        offer: "jetskis/sport", count: 2, customer: "Ada", method: "visa"
+        fields: fields("licence", "NO-123"), payment: fields("number", "4242424242424242")
+    }
+}
+
+test "quotes keep spaces" {
+    assert parse("book a/b 1 \"Ada Lovelace\" visa note=\"at the é = lake\"")? == Command.Book {
+        offer: "a/b", count: 1, customer: "Ada Lovelace", method: "visa"
+        fields: fields("note", "at the é = lake"), payment: Map.new<str, str>()
+    }
+}
+
+test "says what is wrong with a line" {
+    assert problem("buy").contains("`buy`")
+    assert problem("offers all").contains("offers")
+    assert problem("terms").contains("terms OFFER")
+    assert problem("book a/b 1 Ada").contains("book OFFER COUNT CUSTOMER METHOD")
+    assert problem("book a/b many Ada visa").contains("`many` is not a count")
+    assert problem("book a/b -1 Ada visa").contains("`-1` is not a count")
+    assert problem("book a/b 1 Ada visa licence").contains("`licence` is not FIELD=VALUE")
+    assert problem("book a/b 1 Ada visa =x").contains("is not FIELD=VALUE")
+    assert problem("book a/b 1 Ada visa pay.=x").contains("is not FIELD=VALUE")
+    assert problem("book a/b 1 Ada visa a=1 a=2").contains("`a` is there two times")
+    assert problem("book a/b 1 \"Ada visa").contains("quote")
+}
+
+test "does not repeat a card number in a message" {
+    assert !problem("book a/b 1 Ada visa pay.number=4242 pay.number=4242").contains("4242")
+    assert !problem("book a/b 1 Ada visa pay.=4242").contains("4242")
+}
+
+test "writes money" {
+    assert money(25000) == "250.00"
+    assert money(5) == "0.05"
+    assert money(0) == "0.00"
+}
+
+test "does not print control characters" {
+    assert printable("a\u{1b}[31mb\n") == "a\u{fffd}[31mb\u{fffd}"
+    assert printable("é\u{9b}\u{7f} ok") == "é\u{fffd}\u{fffd} ok"
+}

@@ -1,5 +1,5 @@
 Workspace {
-    members: ["core", "http", "examples/greet", "examples/loud", "examples/relay", "examples/hello/plugin", "examples/hello/host", "examples/market/api", "examples/market/pdk", "examples/market/sailboats", "examples/market/jetskis", "examples/market/videos", "examples/market/inventory", "examples/market/card", "examples/market/applepay", "examples/market/googlepay", "examples/market/paypal", "examples/market/fixtures", "examples/market/host", "acceptance", "docs/snippets", "docs/programs"]
+    members: ["core", "http", "examples/greet", "examples/loud", "examples/relay", "examples/hello/plugin", "examples/hello/host", "examples/market/api", "examples/market/pdk", "examples/market/sailboats", "examples/market/jetskis", "examples/market/videos", "examples/market/inventory", "examples/market/card", "examples/market/applepay", "examples/market/googlepay", "examples/market/paypal", "examples/market/fixtures", "examples/market/host", "examples/market/program", "acceptance", "docs/snippets", "docs/programs"]
     toolchain: "0.0.28"
     grants: [
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }

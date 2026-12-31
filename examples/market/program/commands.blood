@@ -1,0 +1,111 @@
+/// The lines that a person types.
+namespace market
+
+@derive(Eq, Show)
+pub enum Command {
+    Offers
+    Methods
+    Terms { offer: str }
+    /// `payment` has the fields that start with `pay.`, without it.
+    Book { offer: str, count: u64, customer: str, method: str, fields: Map<str, str>, payment: Map<str, str> }
+    Return { key: str }
+    Help
+    Quit
+    /// An empty line, or a comment.
+    Nothing
+}
+
+/// What is wrong with a line.
+@derive(Eq, Show)
+pub struct Usage { pub message: str }
+
+const HELP: str = """
+    offers                                                 what you can rent
+    methods                                                how you can pay
+    terms OFFER                                            the terms of an offer
+    book OFFER COUNT CUSTOMER METHOD [FIELD=VALUE]...      rent something. Fields for the payment start with `pay.`
+    return KEY                                             give something back, such as b-1
+    quit
+    """
+
+priv fn wrong<T>(message: str) -> T fails { Usage } { fail Usage { message: message.clone() } }
+
+/// Reads one line.
+pub fn parse(line: str) -> Command fails { Usage } {
+    if line.trim().starts_with("#") { return .Nothing }
+    let words = split(line)?
+    if words.is_empty() { return .Nothing }
+    let count = words.len() - 1
+    match words[0] {
+        "offers" if count == 0 => .Offers
+        "methods" if count == 0 => .Methods
+        "help" if count == 0 => .Help
+        "quit" if count == 0 => .Quit
+        "terms" if count == 1 => .Terms { offer: words[1].clone() }
+        "return" if count == 1 => .Return { key: words[1].clone() }
+        "book" if count >= 4 => read_booking(words)?
+        "offers" | "methods" | "help" | "quit" => wrong("write `${words[0]}` alone")?
+        "terms" => wrong("write: terms OFFER")?
+        "return" => wrong("write: return KEY")?
+        "book" => wrong("write: book OFFER COUNT CUSTOMER METHOD [FIELD=VALUE]...")?
+        other => wrong("there is no command `$other`. Write `help` to see all")?
+    }
+}
+
+priv fn read_booking(words: [str]) -> Command fails { Usage } {
+    let count = std.num.parse_u64(words[2]) ?? wrong("`${words[2]}` is not a count")?
+    let fields: Map<str, str> = Map.new()
+    let payment: Map<str, str> = Map.new()
+    for word in words[5..] {
+        let field = std.text.split_once(word, "=") ?? wrong("`$word` is not FIELD=VALUE")?
+        let for_payment = field.before.starts_with("pay.")
+        let name = if for_payment { field.before[4..].clone() } else { field.before.clone() }
+        // The message does not show the value, because it can be a card number.
+        if name.is_empty() { fail Usage { message: "a field without a name is not FIELD=VALUE" } }
+        let known = if for_payment { payment.contains(name) } else { fields.contains(name) }
+        if known { fail Usage { message: "the field `${field.before}` is there two times" } }
+        if for_payment { payment.insert(name, field.after.clone()) } else { fields.insert(name, field.after.clone()) }
+    }
+    .Book { offer: words[1].clone(), count, customer: words[3].clone(), method: words[4].clone(), fields, payment }
+}
+
+/// The words of a line. Double quotes keep spaces together, also in the middle of a word.
+priv fn split(line: str) -> Vec<str> fails { Usage } {
+    let words: Vec<str> = []
+    let word = ""
+    let in_word = false
+    let quoted = false
+    for c in line.chars() {
+        if c == '"' {
+            quoted = !quoted
+            in_word = true
+        } else if !quoted && std.text.is_whitespace(c) {
+            if in_word { words.push(std.mem.take(mut word)) }
+            in_word = false
+        } else {
+            std.text.push_char(mut word, c)
+            in_word = true
+        }
+    }
+    if quoted { fail Usage { message: "a quote has no end" } }
+    if in_word { words.push(word) }
+    words
+}
+
+/// An amount of money, such as `250.00`.
+fn money(cents: u64) -> str {
+    let out = "${cents / 100}."
+    std.text.push_u64_pad_start(mut out, cents % 100, 2, std.text.Char(0x30))
+    out
+}
+
+/// The text with U+FFFD in place of each control character. A plug-in can put a sequence into its text that changes what
+/// the terminal shows, so the program prints all texts of plug-ins through this function.
+fn printable(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let control = c < 0x20 || c >= 0x7f && c < 0xa0
+        std.text.push_char(mut out, if control { std.text.Char(0xfffd) } else { c })
+    }
+    out
+}

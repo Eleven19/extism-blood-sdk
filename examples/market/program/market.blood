@@ -1,0 +1,205 @@
+/// The marketplace on the command line: `market PLAN`.
+///
+/// It reads commands from the standard input, so a person or a script can use it.
+namespace market
+
+/// What the program needs from the computer and from the SDK.
+bundle Needs = { std.sys.Fs, std.sys.Stdio, extism.Wasmtime, extism.Http, std.Log }
+
+/// Writes warnings to the standard error, also the ones that plug-ins log.
+layer Warnings: std.Log needs { std.sys.Stdio } {
+    fn enabled(level: std.log.Level, _target: str) -> bool { level >= .Warn }
+    fn emit(level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
+        if level >= .Warn { std.sys.Stdio.eprintln(printable("warning: $msg")) }
+    }
+    fn begin_span(
+        _level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]
+    ) -> Option<std.log.SpanOpen> { .None }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) { let _ = std.log.SpanOpen.into_parts(move open) }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, extism.Live, Warnings } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: market PLAN")
+            return 1
+        }
+        let plan = market.host.Plan.read(args[0]) catch { e => return stop("$e") }
+        let stockroom = open_stockroom(plan.inventory) catch { e => return stop("${plan.inventory.module}: $e") }
+        defer market.host.Stockroom.close(move stockroom)
+        let rentals = market.host.Rentals.new()
+        defer market.host.Rentals.close(move rentals)
+        for plug in plan.rentals {
+            add_rental(mut rentals, mut stockroom, plug) catch { e => complain(plug, e) }
+        }
+        let methods = market.host.Methods.new()
+        defer market.host.Methods.close(move methods)
+        for plug in plan.payments {
+            add_method(mut methods, plug) catch { e => complain(plug, e) }
+        }
+        if methods.all.is_empty_linear() { return stop("there is no payment plug-in that works") }
+        serve(mut stockroom, mut rentals, mut methods) catch {
+            std.sys.IoError { kind, .. } => return stop(kind.message())
+            std.Malformed { .. } => return stop("the input is not UTF-8")
+            std.io.TooLong { .. } => return stop("a line is too long")
+        }
+        0
+    }
+}
+
+priv fn stop(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(printable("market: $message"))
+    1
+}
+
+/// Says why a plug-in is not used, in one line. The others still work.
+priv fn complain(plug: market.host.Plug, why: market.host.NotUsed) needs { std.sys.Stdio } {
+    let reason = "$why"
+    let line = match (try std.text.split_once(reason, "\n")).ok() {
+        .Some(parts) => parts.before.clone()
+        .None => reason.clone()
+    }
+    std.sys.Stdio.eprintln(printable("not used: ${plug.module}: $line"))
+}
+
+priv fn open_stockroom(plug: market.host.Plug) -> market.host.Stockroom needs { Needs } fails { market.host.NotUsed } {
+    market.host.Stockroom.open(plug.manifest()?)?
+}
+
+priv fn add_rental(mut rentals: market.host.Rentals, mut stockroom: market.host.Stockroom, plug: market.host.Plug)
+    needs { Needs } fails { market.host.NotUsed }
+{
+    rentals.add(mut stockroom, plug.manifest()?)?
+}
+
+priv fn add_method(mut methods: market.host.Methods, plug: market.host.Plug) needs { Needs } fails { market.host.NotUsed } {
+    methods.add(plug.manifest()?)?
+}
+
+/// Prints a line. It can contain text of a plug-in.
+priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${printable(line)}\n")?
+}
+
+/// Runs the commands until `quit` or the end of the input.
+priv fn serve(mut stockroom: market.host.Stockroom, mut rentals: market.host.Rentals, mut methods: market.host.Methods)
+    needs { Needs } fails { std.sys.IoError, std.Malformed, std.io.TooLong }
+{
+    let lines = std.io.StdinLineReader.new(std.io.Options { max_line_bytes: 65536, buffer_bytes: 0 })
+    let person = std.sys.Stdio.is_tty(0)
+    let bookings: u64 = 0
+    loop {
+        if person { std.sys.Stdio.write_out("> ")? }
+        let line = lines.next_line()? ?? return
+        let command = parse(line) catch {
+            e => {
+                say(e.message)?
+                continue
+            }
+        }
+        match command {
+            .Offers => show_offers(mut stockroom, rentals)?
+            .Methods => {
+                for method in methods.all.view_linear() {
+                    say(row([(method.about.id.clone(), 12), (method.about.title.clone(), 18)], needs_of(method.needs, "pay.")))?
+                }
+            }
+            .Terms { offer } => show_terms(mut rentals, offer)?
+            .Book { offer, count, customer, method, fields, payment } => {
+                let Place { rental, id } = place(rentals, offer) ?? {
+                    say("refused: there is no such offer")?
+                    continue
+                }
+                let way = methods.all.view_linear().find_index({ m => m.about.id == method }) ?? {
+                    say("refused: there is no such method")?
+                    continue
+                }
+                bookings += 1
+                let wish = market.host.Wish { key: "b-$bookings", offer: id, count, customer, fields, payment }
+                let outcome = market.host.book(mut rentals.all[rental], mut stockroom, mut methods.all[way], wish)
+                say(sentence(outcome, wish.key))?
+            }
+            .Return { key } => {
+                let units = market.host.give_back(mut stockroom, key) catch {
+                    e => {
+                        say("failed: the inventory does not work: $e")?
+                        continue
+                    }
+                }
+                say(if units > 0 { "returned" } else { "refused: nothing is held for `$key`" })?
+            }
+            .Help => std.sys.Stdio.write_out("$HELP\n")?
+            .Quit => return
+            .Nothing => ()
+        }
+    }
+}
+
+/// An offer such as `sailboats/cruiser`: the position of the plug-in, and the id of the offer in it.
+priv struct Place { priv rental: u64, priv id: str }
+
+priv fn place(rentals: market.host.Rentals, offer: str) -> Option<Place> {
+    let parts = (try std.text.split_once(offer, "/")).ok() ?? return .None
+    let rental = rentals.all.view_linear().find_index({ r => r.about.id == parts.before }) ?? return .None
+    .Some(Place { rental, id: parts.after })
+}
+
+priv fn sentence(outcome: market.host.Outcome, key: str) -> str {
+    match outcome {
+        .Booked { booking, cents } => "booked $key: ${booking.text}, ${money(cents)}, receipt ${booking.receipt}"
+        .Refused { reason } => "refused: $reason"
+        .Failed { plugin, message } => "failed: the plug-in `$plugin` does not work: $message"
+        .Stuck { key: stuck, steps } => {
+            let parts: Vec<str> = [(if step == .Held { "the unit" } else { "the payment" }) for step in steps]
+            "stuck: a person must look at $stuck, because the marketplace could not undo ${std.text.join(parts, " and ")}"
+        }
+    }
+}
+
+priv fn show_offers(mut stockroom: market.host.Stockroom, rentals: market.host.Rentals) needs { Needs } fails { std.sys.IoError } {
+    for rental in rentals.all.view_linear() {
+        for offer in rental.offers {
+            let name = "${rental.about.id}/${offer.id}"
+            let price = ""
+            std.text.push_pad_start(mut price, money(offer.cents), 9, std.text.Char(0x20))
+            price.push(" per ${offer.unit}")
+            let left = if offer.stock.is_some() {
+                let units = (try market.host.left(mut stockroom, [name.clone()])).ok() ?? []
+                if units.len() == 1 { "${units[0]} left" } else { "unknown" }
+            } else {
+                ""
+            }
+            say(row([(name, 24), (offer.title.clone(), 22), (price, 20), (left, 10)], needs_of(offer.needs, "")))?
+        }
+    }
+}
+
+priv fn show_terms(mut rentals: market.host.Rentals, offer: str) needs { Needs } fails { std.sys.IoError } {
+    let Place { rental, id } = place(rentals, offer) ?? {
+        say("refused: there is no such offer")?
+        return
+    }
+    let terms = market.host.terms(mut rentals.all[rental], id) catch {
+        extism.CallError.Plugin { message, .. } => .Some("refused: $message")
+        e => .Some("failed: $e")
+    }
+    say(terms ?? "this offer has no terms")?
+}
+
+/// `needs licence`, or an empty text.
+priv fn needs_of(needs_: [market.api.Need], prefix: str) -> str {
+    if needs_.is_empty() { return "" }
+    "needs ${std.text.join(["$prefix${need.name}" for need in needs_], ", ")}"
+}
+
+/// Texts with the width of their column, and then `last`, without spaces at the end.
+priv fn row(columns: [(str, u64)], last: str) -> str {
+    let out = ""
+    for (text, width) in columns {
+        std.text.push_pad_end(mut out, text, width, std.text.Char(0x20))
+        if !out.ends_with(" ") { out.push(" ") }
+    }
+    out.push(last)
+    std.text.trim_end(out)
+}

@@ -1,0 +1,17 @@
+{
+  "inventory": { "module": "dist/inventory.wasm" },
+  "rentals": [
+    { "module": "dist/sailboats.wasm" },
+    { "module": "dist/jetskis.wasm" },
+    { "module": "dist/videos.wasm" }
+  ],
+  "payments": [
+    { "module": "dist/card.wasm", "config": { "id": "visa", "title": "Visa", "prefixes": "4", "digits": "16", "example": "4242424242424242" } },
+    { "module": "dist/card.wasm", "config": { "id": "mastercard", "title": "Mastercard", "prefixes": "51-55,2221-2720", "digits": "16", "example": "5555555555554444" } },
+    { "module": "dist/card.wasm", "config": { "id": "amex", "title": "American Express", "prefixes": "34,37", "digits": "15", "example": "378282246310005" } },
+    { "module": "dist/card.wasm", "config": { "id": "discover", "title": "Discover", "prefixes": "6011,644-649,65", "digits": "16", "example": "6011111111111117" } },
+    { "module": "dist/applepay.wasm" },
+    { "module": "dist/googlepay.wasm" },
+    { "module": "dist/paypal.wasm" }
+  ]
+}
