@@ -16,7 +16,7 @@ you give it, and from the values that you put into its input.
 | Key of the booking | No | Yes | Yes |
 | Files, network | No | No | No |
 
-The host does not give more than a plug-in needs. If the inventory does not get the name of the customer, it cannot lose it.
+The host does not give more than a plug-in needs. If the inventory does not get the name of Ada or Ben, it cannot lose it.
 
 ![Ada sends a name, a licence and a card to the host, which adds key and item. Each plug-in wears a mask behind the wall and
 sees only its part: Rental gets name and licence with no card, Payment gets name and card with no licence, and Inventory gets

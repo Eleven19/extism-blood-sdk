@@ -2,8 +2,9 @@
 
 The guides get pictures with a small cast of characters, and AI agents get the documentation as plain text.
 
-Status: approved by Damian on 2026-12-31. Damian selected the cast, the style "drops", a harbor picture for the marketplace, and one SVG file for
-each picture with a shared cast. Text with "(my call)" is a choice of the author.
+Status: implemented on 2026-12-31 (waiting for final approval of all 23 pictures). Damian selected the cast, the shaded
+"drops" style, a harbor picture for the marketplace, and one SVG file for each picture with a shared cast. Text with "(my
+call)" is a choice of the author.
 
 ## Why
 

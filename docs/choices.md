@@ -3,8 +3,8 @@
 At the end of this page, you know how to offer many plug-ins for the same job, and how one module can be more than one
 plug-in.
 
-There is one inventory, and the host selects it. There are seven ways to pay, and the customer selects one. For the rental
-plug-in, both look the same: it asks the host, and gets an answer.
+There is one inventory, and the host selects it. There are seven ways to pay, and customers such as Ada and Ben select one.
+For the rental plug-in, both look the same: it asks the host, and gets an answer.
 
 ## One contract for all
 

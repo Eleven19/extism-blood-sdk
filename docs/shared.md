@@ -3,7 +3,8 @@
 At the end of this page, you know how a host lets many plug-ins use one plug-in, and how it keeps them apart.
 
 Each rental plug-in could count its own units. But then each author writes that code again, and nobody can see the stock of
-the complete marketplace. Here, one plug-in counts the units of all.
+the complete marketplace. Here, one plug-in counts the units of all, so when Ada takes the last jet ski, Ben sees right away
+that none is left.
 
 ## The list of plug-ins
 

@@ -10,6 +10,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   through the host. All payments are simulations.
 - A small example, `examples/hello`, with a plug-in and its host in one workspace.
 - Eleven guides in the new section "Build an application", from a plug-in and its host to a comparison with the Component Model.
+- 23 shaded SVG pictures across 20 guides, built from a shared cast in `docs/pictures/cast.svg` and checked by the site build.
+- `llms.txt` and a Markdown version of each page (`SLUG/index.html.md`) with included code and picture descriptions for AI agents.
 
 ## [0.1.0] - 2026-12-31
 

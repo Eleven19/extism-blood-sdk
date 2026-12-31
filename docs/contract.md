@@ -43,8 +43,9 @@ The host does not know what a jet ski is, or that it needs a licence. The plug-i
 ```blood examples/market/api/api.blood#Need,Offer
 ```
 
-`needs` is the important field. The host shows the names to the customer, and gives the values to the plug-in. It does not
-know what they mean, so a new kind of rental needs no change in the host. The payment plug-ins do the same with `method`.
+`needs` is the important field. When Ada wants a jet ski, the host shows the required fields to Ada and gives the values to
+the plug-in. It does not know what they mean, so a new kind of rental needs no change in the host. The payment plug-ins do
+the same with `method`.
 
 ## Who gives which value
 

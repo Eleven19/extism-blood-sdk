@@ -2,8 +2,8 @@
 
 At the end of this page, you know how a host undoes work that went through more than one plug-in.
 
-A call of one plug-in works, or it fails. A booking has more steps. If the jet ski plug-in stops after the payment, the
-customer paid and has no jet ski. No plug-in can repair that, because none of them sees all steps. The host does.
+A call of one plug-in works, or it fails. A booking has more steps. If the jet ski plug-in stops after the payment, Ada paid
+and has no jet ski. No plug-in can repair that, because none of them sees all steps. The host does.
 
 ## Time
 
