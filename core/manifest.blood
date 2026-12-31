@@ -22,6 +22,8 @@ pub struct Manifest {
     pub allowed_hosts: Vec<str> = []
     /// The limit for the body of one HTTP response.
     pub max_http_response_bytes: u64 = 52_428_800
+    /// Whether the plug-in can read the headers of HTTP responses.
+    pub response_headers: bool = false
 }
 
 /// A manifest with a module, and without config.
@@ -83,6 +85,26 @@ pub fn Manifest.with_timeout_ms(move m: Manifest, ms: u64) -> Manifest {
 /// Limits each memory of the plug-in to `pages` pages of 64 KiB.
 pub fn Manifest.with_max_pages(move m: Manifest, pages: u32) -> Manifest {
     m.max_pages = .Some(pages)
+    m
+}
+
+/// Lets the plug-in send HTTP requests to `host`. In it, `*` stands for any text and `?` for one character.
+///
+/// The program also needs a client, such as `extism.http.Live`.
+pub fn Manifest.with_allowed_host(move m: Manifest, host: str) -> Manifest {
+    m.allowed_hosts.push(host.clone())
+    m
+}
+
+/// Changes the limit for the body of one HTTP response.
+pub fn Manifest.with_max_http_response_bytes(move m: Manifest, bytes: u64) -> Manifest {
+    m.max_http_response_bytes = bytes
+    m
+}
+
+/// Lets the plug-in read the headers of HTTP responses.
+pub fn Manifest.with_response_headers(move m: Manifest) -> Manifest {
+    m.response_headers = true
     m
 }
 

@@ -11,8 +11,6 @@ pub linear struct Plugin {
     priv raw: Raw
     priv state: State
     priv functions: Vec<HostFn>
-    /// The time limit of a call, or 0.
-    priv timeout_ms: u64
 }
 
 /// Loads the plug-in of `manifest`. `functions` are the functions of the host that it can call.
@@ -21,13 +19,11 @@ pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plug
 {
     check_hash(manifest)?
     let max_pages: i64 = match manifest.max_pages { .Some(pages) => pages.to_i64(), .None => -1 }
-    // For Wasmtime, 0 is no limit. A limit of 0 ms is the shortest one.
-    let timeout_ms: u64 = match manifest.timeout_ms { .Some(ms) => std.num.max<u64>(ms, 1), .None => 0 }
     let raw = Wasmtime.new(max_pages) ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
     errdefer Wasmtime.close(raw)
     define_all(raw, functions)?
     if !Wasmtime.load(raw, manifest.wasm) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
-    Plugin { raw, state: state_of(move manifest), functions, timeout_ms }
+    Plugin { raw, state: state_of(move manifest), functions }
 }
 
 priv fn check_hash(manifest: Manifest) fails { LoadError } {
@@ -63,7 +59,7 @@ pub fn Plugin.call_with<R: Reply + std.Storable>(mut p: Plugin, name: str, input
 {
     let raw = p.raw
     errdefer Wasmtime.abort(raw)
-    let event = Wasmtime.start(raw, std.bytes.of_str(name), input, p.timeout_ms)
+    let event = Wasmtime.start(raw, std.bytes.of_str(name), input, p.state.timeout_ms)
     while event == HOST_CALL {
         let module = read_text(raw, MODULE)
         if module == ENV_MODULE {
@@ -77,7 +73,7 @@ pub fn Plugin.call_with<R: Reply + std.Storable>(mut p: Plugin, name: str, input
         let answer = host(HostCall { module, name: called, args: read_args(raw, f) })?
         event = reply(raw, f, Reply.value(move answer))?
     }
-    finish(raw, event, name, p.timeout_ms)?
+    finish(raw, event, name, p.state.timeout_ms)?
 }
 
 /// As [[Plugin.call]], for text.

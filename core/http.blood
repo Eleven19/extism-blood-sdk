@@ -45,3 +45,57 @@ pub shareable service Http {
 pub layer Http.Denied: Http {
     fn send(_request: HttpRequest) -> HttpResponse fails { HttpError } { fail HttpError.NoClient }
 }
+
+/// What a plug-in gives to `http_request`, next to the body.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct RequestJson {
+    priv url: str
+    priv method: Option<str>
+    priv headers: Map<str, str> = Map.new<str, str>()
+}
+
+/// Reads a request without its body, and checks its host.
+///
+/// The result has the address in its normal form, so that the client sees the host that was checked.
+priv fn read_request(json: Vec<u8>, allowed: Vec<str>) -> HttpRequest fails { CallError } {
+    let r = std.json.decode_bytes<RequestJson>(json) catch { bad => fail bad_request("$bad") }
+    let url = std.url.parse(r.url) catch { bad => fail bad_request("$bad") }
+    if !host_allowed(allowed, url.host) { fail CallError.HttpNotAllowed { url: r.url } }
+    if url.scheme != "https" && url.scheme != "http" { fail bad_request("the scheme is not http or https") }
+    if !url.userinfo.is_empty() { fail bad_request("the address has a user name or a password") }
+    let method = std.text.ascii_upper_str(r.method ?? "GET")
+    HttpRequest { url: url.text, method, headers: r.headers.entries(), max_response_bytes: 0 }
+}
+
+priv fn bad_request(move message: str) -> CallError { CallError.Http { error: HttpError.BadRequest { message } } }
+
+/// Whether one of `patterns` is the host. In a pattern, `*` stands for any text and `?` for one character.
+pub fn host_allowed(patterns: [str], host: str) -> bool {
+    let name = std.bytes.of_str(host)
+    patterns.any({ p => matches(std.bytes.of_str(std.text.ascii_lower_str(p)), name) })
+}
+
+priv fn matches(pattern: [u8], name: [u8]) -> bool {
+    let p: u64 = 0
+    let n: u64 = 0
+    // Where to try again: after the last star, with one more character for it.
+    let star: Option<(u64, u64)> = .None
+    while n < name.len {
+        if p < pattern.len && pattern[p] == '*' {
+            p = p + 1
+            star = .Some((p, n))
+        } else if p < pattern.len && (pattern[p] == '?' || pattern[p] == name[n]) {
+            p = p + 1
+            n = n + 1
+        } else if star is .Some((after, from)) {
+            p = after
+            n = from + 1
+            star = .Some((after, n))
+        } else {
+            return false
+        }
+    }
+    while p < pattern.len && pattern[p] == '*' { p = p + 1 }
+    p == pattern.len
+}

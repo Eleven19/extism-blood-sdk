@@ -1,0 +1,129 @@
+/// Requests of plug-ins, with a client that keeps what it gets.
+namespace extism
+
+/// The requests that came to [[Client]].
+priv service Sent { fn all() -> Vec<HttpRequest>; }
+
+/// Answers by the path of the address.
+priv layer Client: Http, Sent needs { std.sys.Clock } {
+    let sent: std.sync.Mutex<Vec<HttpRequest>> = std.sync.Mutex.new<Vec<HttpRequest>>([])
+    fn send(request: HttpRequest) -> HttpResponse fails { HttpError } {
+        std.sync.Mutex.with(sent, { mut all => all.push(request.clone()) })
+        if request.url.ends_with("/slow") {
+            let from = std.sys.Clock.now()
+            while std.sys.Clock.now() - from < 80_000_000 {}
+            fail HttpError.Timeout
+        }
+        if request.url.ends_with("/early") { fail HttpError.Timeout }
+        if request.url.ends_with("/fail") { fail HttpError.Failed { message: "no route" } }
+        let body: Vec<u8> = std.bytes.of_str("hello")
+        let headers: Vec<(str, str)> = [("X-One", "1"), ("x-two", "2")]
+        HttpResponse { status: if request.url.ends_with("/none") { 404 } else { 200 }, headers, body }
+    }
+    fn all() -> Vec<HttpRequest> { std.sync.Mutex.with(sent, { mut all => all.clone() }) }
+}
+
+priv bundle Web = { Wasmtime, std.sys.Clock.Live, Client }
+
+priv fn web() -> Manifest { Manifest.new(std.bytes.of_str(ENV)).with_allowed_host("allowed.test") }
+
+/// Runs one call of a plug-in with `manifest`.
+priv fn once(move manifest: Manifest, name: str, input: str) -> Result<str, CallError> needs { Wasmtime, Http } fails { LoadError } {
+    provide { std.Log.Null } {
+        let p = Plugin.open(move manifest, [])?
+        defer Plugin.close(move p)
+        try p.call_text(name, input)
+    }
+}
+
+test "compares hosts" {
+    assert host_allowed(["*.a.test"], "x.a.test") && !host_allowed(["*.a.test"], "a.test")
+    assert host_allowed(["a?.test"], "ab.test") && !host_allowed(["a?.test"], "a.test")
+    assert host_allowed(["*"], "a.test") && host_allowed(["a*b*c"], "a1b2b3c") && !host_allowed(["a*b*c"], "a1b2b3")
+    assert !host_allowed([], "a.test") && !host_allowed(["a.test"], "a.test.evil.test")
+    assert host_allowed(["b.test", "a.test"], "a.test") && !host_allowed(["a.test"], "b.a.test")
+    assert host_allowed(["[::1]"], "[::1]") && host_allowed(["A.Test"], "a.test") && !host_allowed([""], "a.test")
+}
+
+test "uses the real host" {
+    provide { Web } {
+        for url in [
+            "https://allowed.test@evil.test/", "https://evil.test/#allowed.test", "https://evil.test\\\\@allowed.test/"
+            "https://evil.test/", "https://allowed.test.evil.test/", "file:///allowed.test"
+        ] {
+            let refused = once(web(), "send", "{\"url\":\"$url\"}")?
+            assert refused is .Err(CallError.HttpNotAllowed { .. })
+        }
+        assert Sent.all().is_empty()
+        assert once(web(), "send", r#"{"url":"https://ALLOWED.test/a/../x"}"#)? == .Ok("hello")
+        assert Sent.all()[0].url == "https://allowed.test/x"
+    }
+}
+
+test "refuses a request that is not correct" {
+    provide { Web } {
+        for input in [
+            "", "{}", r#"{"url":"allowed.test"}"#, r#"{"url":"https://a:b@allowed.test/"}"#, r#"{"url":"ftp://allowed.test/"}"#
+            r#"{"url":"https://allowed.test/","methd":"GET"}"#
+        ] {
+            assert once(web(), "send", input)? is .Err(CallError.Http { error: HttpError.BadRequest { .. } })
+        }
+        assert Sent.all().is_empty()
+    }
+}
+
+test "sends the parts of the request" {
+    provide { Web } {
+        let _ = once(web(), "post", r#"{"url":"https://allowed.test/","method":"post","headers":{"A":"1"}}"#)?
+        let want = HttpRequest { url: "https://allowed.test/", method: "POST", max_response_bytes: 52_428_800 }
+        want.headers = [("A", "1")]
+        want.body = std.bytes.of_str("ok")
+        assert Sent.all() == [want]
+    }
+}
+
+test "gives limits to the client" {
+    provide { Web } {
+        let _ = once(web(), "send", r#"{"url":"https://allowed.test/","method":null}"#)?
+        assert Sent.all()[0].timeout_ms == .None && Sent.all()[0].method == "GET"
+        let _ = once(web().with_timeout_ms(5000).with_max_http_response_bytes(5), "send", r#"{"url":"https://allowed.test/"}"#)?
+        assert Sent.all()[1].max_response_bytes == 5
+        let left = Sent.all()[1].timeout_ms ?? 0
+        assert left > 0 && left <= 5000
+    }
+}
+
+test "gives the status and the headers" {
+    provide { Web } {
+        let status = once(web(), "status", r#"{"url":"https://allowed.test/none"}"#)?
+        assert status is .Err(CallError.Plugin { code: 404, .. })
+        assert once(web(), "headers", r#"{"url":"https://allowed.test/"}"#)? == .Ok("")
+        let headers = once(web().with_response_headers(), "headers", r#"{"url":"https://allowed.test/"}"#)?
+        assert headers == .Ok(r#"{"x-one":"1","x-two":"2"}"#)
+    }
+}
+
+test "refuses a body that is too large" {
+    provide { Web } {
+        let large = once(web().with_max_http_response_bytes(4), "send", r#"{"url":"https://allowed.test/"}"#)?
+        assert large == .Err(CallError.Http { error: HttpError.TooLarge { max_bytes: 4 } })
+    }
+}
+
+test "gives the failure of the client" {
+    provide { Web } {
+        let failure = once(web(), "send", r#"{"url":"https://allowed.test/fail"}"#)?
+        assert failure == .Err(CallError.Http { error: HttpError.Failed { message: "no route" } })
+        let early = once(web().with_timeout_ms(60_000), "send", r#"{"url":"https://allowed.test/early"}"#)?
+        assert early == .Err(CallError.Http { error: HttpError.Timeout })
+        let slow = once(web().with_timeout_ms(50), "send", r#"{"url":"https://allowed.test/slow"}"#)?
+        assert slow == .Err(CallError.Timeout { after_ms: 50 })
+    }
+}
+
+test "has no client by default" {
+    provide { Live } {
+        let failure = once(web(), "send", r#"{"url":"https://allowed.test/"}"#)?
+        assert failure == .Err(CallError.Http { error: HttpError.NoClient })
+    }
+}

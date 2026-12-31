@@ -73,5 +73,10 @@ pub const ENV: str = r#"(module
   (func (export "log") (call $warn (call $in)))
   (func (export "level") (result i32) (call $level))
   (func (export "send") (call $give (call $request (call $in) (i64.const 0))))
+  (func (export "post") (local $body i64)
+    (local.set $body (call $alloc (i64.const 2)))
+    (call $store (local.get $body) (i32.const 111))
+    (call $store (i64.add (local.get $body) (i64.const 1)) (i32.const 107))
+    (call $give (call $request (call $in) (local.get $body))))
   (func (export "status") (result i32) (drop (call $request (call $in) (i64.const 0))) (call $status))
   (func (export "headers") (drop (call $request (call $in) (i64.const 0))) (call $give (call $headers))))"#
