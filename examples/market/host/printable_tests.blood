@@ -4,3 +4,11 @@ test "does not print control characters" {
     assert printable("a\u{1b}[31mb\n") == "a\u{fffd}[31mb\u{fffd}"
     assert printable("é\u{9b}\u{7f} ok") == "é\u{fffd}\u{fffd} ok"
 }
+
+test "does not print characters that change the order of the text" {
+    for c in ["\u{202a}", "\u{202e}", "\u{2066}", "\u{2069}", "\u{200e}", "\u{200f}", "\u{061c}", "\u{2028}", "\u{2029}"] {
+        assert printable("a${c}b") == "a\u{fffd}b"
+    }
+    // The joiner is a part of normal words and of emoji.
+    assert printable("a\u{200d}b\u{2030}") == "a\u{200d}b\u{2030}"
+}

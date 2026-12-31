@@ -3,9 +3,8 @@
 At the end of this page, you can write down what a host and its plug-ins say to each other, as types that the compiler checks
 on both sides.
 
-Extism gives you functions that take bytes and return bytes. All other rules are yours. If they are only in your head or in
-the code of the host, each author of a plug-in must guess them. Put them into a package of their own, which has no other
-code.
+Extism gives you functions that take bytes and return bytes. All other rules are yours. If you do not write them down, each
+author of a plug-in must guess them. Put them into a package of their own, which has no other code.
 
 ## Types that become JSON
 
@@ -60,7 +59,7 @@ it.
 
 ## A refusal is not an error
 
-There are two kinds of bad news:
+A plug-in can say "no" in two ways:
 
 - **"No unit is free"** is a correct answer of a plug-in that works. It is a value: `Booked.Refused` with a reason for the
   customer.

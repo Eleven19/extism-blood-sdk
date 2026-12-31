@@ -76,6 +76,14 @@ diff -u examples/market/session/output.txt "$work/session.txt" || fail "the outp
 [ ! -s "$work/errors.txt" ] || fail "the standard error: $(cat "$work/errors.txt")"
 echo "ok: the session"
 
+# The "Try it" of docs/marketplace.md: a plan without the line of one rental plug-in.
+# shellcheck disable=SC2016 # The backticks are Markdown.
+removed=$(sed -n 's/^Remove the line of `\([a-z]*\)` from `market.json`.*/\1/p' docs/marketplace.md)
+grep -v "dist/$removed.wasm" "$plan" >examples/market/fewer.json
+echo offers | "$dist/market" examples/market/fewer.json >"$work/session.txt" || fail "the plan without $removed"
+if grep -q "^$removed/" "$work/session.txt"; then fail "the plan without $removed still has it"; fi
+echo "ok: a plan with one line less"
+
 # --- Plug-ins that do not work ---
 
 # Adds the plug-in in the JSON $1 to the rentals of the plan $2, and prints the new plan.

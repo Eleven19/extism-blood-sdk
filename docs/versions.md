@@ -1,6 +1,6 @@
 # Change the contract
 
-At the end of this page, you know which changes an old plug-in survives, and how the host finds the ones that it does not.
+At the end of this page, you know which changes stop an old plug-in, and how the host finds such a plug-in.
 
 Your host gets a new version, and the plug-ins of other people stay as they are. They have the old types inside. No compiler
 sees both sides, so the contract needs a number.

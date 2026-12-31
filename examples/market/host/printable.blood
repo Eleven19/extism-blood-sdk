@@ -6,8 +6,14 @@ namespace market.host
 pub fn printable(text: str) -> str {
     let out = ""
     for c in text.chars() {
-        let control = c < 0x20 || c >= 0x7f && c < 0xa0
-        std.text.push_char(mut out, if control { std.text.Char(0xfffd) } else { c })
+        std.text.push_char(mut out, if is_hidden(c) { std.text.Char(0xfffd) } else { c })
     }
     out
+}
+
+/// Whether the character controls the terminal, starts a line, or changes the order of the text around it.
+priv fn is_hidden(c: u32) -> bool {
+    c < 0x20 || c >= 0x7f && c < 0xa0
+        || c == 0x061c || c == 0x200e || c == 0x200f
+        || c >= 0x2028 && c <= 0x202e || c >= 0x2066 && c <= 0x2069
 }

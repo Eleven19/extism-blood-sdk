@@ -6,8 +6,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- An example application, `examples/market`: a marketplace of rental, inventory and payment plug-ins that use each other through the host.
-  All payments are simulations.
+- An example application, `examples/market`: a marketplace of rental, inventory and payment plug-ins that use each other
+  through the host. All payments are simulations.
 - A small example, `examples/hello`, with a plug-in and its host in one workspace.
 - Eleven guides in the new section "Build an application", from a plug-in and its host to a comparison with the Component Model.
 

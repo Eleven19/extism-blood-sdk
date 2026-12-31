@@ -56,11 +56,11 @@ priv fn read_booking(words: [str]) -> Command fails { Usage } {
     let count = std.num.parse_u64(words[2]) ?? wrong("`${words[2]}` is not a count")?
     let fields: Map<str, str> = Map.new()
     let payment: Map<str, str> = Map.new()
-    for word in words[5..] {
-        let field = std.text.split_once(word, "=") ?? wrong("`$word` is not FIELD=VALUE")?
+    for i in 5..words.len() {
+        // No message shows a value, because it can be a card number. A word without `=` can also be one.
+        let field = std.text.split_once(words[i], "=") ?? wrong("word ${i + 1} is not FIELD=VALUE")?
         let for_payment = field.before.starts_with("pay.")
         let name = if for_payment { field.before[4..].clone() } else { field.before.clone() }
-        // The message does not show the value, because it can be a card number.
         if name.is_empty() { fail Usage { message: "a field without a name is not FIELD=VALUE" } }
         let known = if for_payment { payment.contains(name) } else { fields.contains(name) }
         if known { fail Usage { message: "the field `${field.before}` is there two times" } }

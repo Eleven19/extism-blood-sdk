@@ -33,7 +33,7 @@ A rental plug-in says how much money it wants. The host does not believe it:
 | Take the units of another plug-in | Adds the id of the plug-in to the name of the item |
 | Sell with a different name | Writes `seller` itself |
 | Say "booked" without a payment | Accepts only the receipt that the payment gave |
-| Change what your terminal shows | Prints control characters as `U+FFFD` |
+| Change what your terminal shows | Prints control characters, and characters that change the order of a text, as `U+FFFD` |
 
 The code for the first three is in [`Deal.hold`](shared.md#connect-them) and
 [`Deal.charge`](failures.md#a-plug-in-that-others-use). A test for each of them is next to it:

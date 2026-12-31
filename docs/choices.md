@@ -60,4 +60,4 @@ program says at the start which plug-in it does not use, and why.
 Add a card of your own to `market.json`, with its first digits and a test number. You do not have to build anything. The last
 digit of the number must be correct, because the plug-in checks it.
 
-The next page is about bad days: [When a plug-in fails](failures.md).
+The next page is about failures: [When a plug-in fails](failures.md).

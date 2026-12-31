@@ -1,7 +1,7 @@
 # The marketplace
 
-At the end of this page, you can use a marketplace on your computer that is made of plug-ins. The pages after it take the
-marketplace apart, one idea at a time.
+At the end of this page, you can use a marketplace on your computer that is made of plug-ins. Each page after it explains one
+part.
 
 You can rent sailboats, jet skis and videos, and pay with a card, Apple Pay, Google Pay or PayPal. **All payments are
 simulations.** The plug-ins have no connection to these companies, no money moves, and only public test numbers are in the
@@ -72,6 +72,7 @@ These are 13 packages. One more, `fixtures`, makes small Wasm modules for the te
 
 ## Try it
 
-Remove the line of `videos` from `market.json`, and start the program again. You do not have to build it again.
+Remove the line of `jetskis` from `market.json`, and start the program again. You do not have to build it again. JSON has no
+comma after the last entry of a list, so if you remove the last line, also remove the comma before it.
 
 The next page shows what the parts agree on: [Design a contract](contract.md).

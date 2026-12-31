@@ -67,8 +67,8 @@ There is no closure and no call inside a call. Each plug-in has its own time lim
 not use the time of the rental plug-in. The host can write each step to a disk.
 
 Use it if each rental has the same steps. The marketplace does not use it, because a rental plug-in there decides for itself:
-a video needs no inventory, and a new plug-in could charge only after a check of its own. If you do not need that freedom, do
-not pay for it.
+a video needs no inventory, and a new plug-in could charge only after a check of its own. If you do not need that, use the
+simple way.
 
 ## Sources
 

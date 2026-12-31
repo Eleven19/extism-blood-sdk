@@ -62,7 +62,7 @@ contract`.
 
 ## 7. Add it to the marketplace
 
-Add one line to `rentals` in `examples/market/market.json`:
+Add one line to `rentals` in `examples/market/market.json`, with a comma between it and the line before it:
 
 ```json docs/kayaks/line.json
 ```
