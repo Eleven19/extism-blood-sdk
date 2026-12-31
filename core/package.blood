@@ -4,6 +4,7 @@ Package {
     version: "0.1.0"
     src: "."
     caps: []
+    test_caps: [.Clock, .Scheduler]
     ffi: Ffi {
         symbols: ["extism_blood_*"]
         common: Link {

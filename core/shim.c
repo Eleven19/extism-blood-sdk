@@ -25,6 +25,8 @@
 #define MAX_PARAMS 16
 // How long to wait before the next try to stop a plug-in that is over its time limit.
 #define STOP_AGAIN_NS 10000000u
+// An epoch deadline that no call reaches.
+#define NO_LIMIT (1u << 30)
 
 // What `extism_blood_start` and `extism_blood_answer` return. core/wasmtime.blood has the same list.
 enum { DONE = 0, HOST_CALL = 1, TRAP = 2, TIMEOUT = 3, NO_FUNCTION = 4, BAD_SIGNATURE = 5 };
@@ -147,7 +149,12 @@ static bool kernel_call(plugin *p, wasmtime_context_t *cx, int which, uint64_t a
   wasmtime_error_t *error = wasmtime_func_call(cx, &p->kernel_fn[which], args, KERNEL_NAMES[which].params, &value,
                                                KERNEL_NAMES[which].results, &trap);
   if (error) wasmtime_error_delete(error);
-  if (trap) wasm_trap_delete(trap);
+  if (trap) {
+    // The time limit can stop a kernel function too. Then it is not a mistake of the plug-in.
+    wasmtime_trap_code_t code;
+    if (wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_INTERRUPT) p->trap = code;
+    wasm_trap_delete(trap);
+  }
   if (error || trap) return false;
   if (result) *result = (uint64_t)value.of.i64;
   return true;
@@ -316,7 +323,7 @@ static bool begin_life(plugin *p) {
   p->store = wasmtime_store_new(p->engine, NULL, NULL);
   p->cx = wasmtime_store_context(p->store);
   if (p->max_bytes >= 0) wasmtime_store_limiter(p->store, p->max_bytes, -1, -1, -1, -1);
-  wasmtime_context_set_epoch_deadline(p->cx, 1);
+  wasmtime_context_set_epoch_deadline(p->cx, NO_LIMIT);
   p->linker = wasmtime_linker_new(p->engine);
   wasmtime_error_t *error = wasmtime_linker_module(p->linker, p->cx, ENV, strlen(ENV), p->kernel);
   for (host_fn *f = p->functions; f && !error; f = f->next) error = link_function(p, f);
@@ -414,7 +421,7 @@ static int broken(plugin *p) {
   if (p->stop == STOP_TIMEOUT || p->trap == WASMTIME_TRAP_CODE_INTERRUPT) return TIMEOUT;
   // The error that the plug-in set says more than the trap. The limit is far away, because the
   // epoch can be over the old one.
-  wasmtime_context_set_epoch_deadline(p->cx, 1u << 30);
+  wasmtime_context_set_epoch_deadline(p->cx, NO_LIMIT);
   read_error(p);
   return TRAP;
 }
@@ -443,7 +450,7 @@ static int run(plugin *p) {
 
   p->code = has_code ? code.of.i32 : 0;
   // The time can end between the last instruction and here. The call is complete, so use it.
-  wasmtime_context_set_epoch_deadline(p->cx, 1u << 30);
+  wasmtime_context_set_epoch_deadline(p->cx, NO_LIMIT);
   if (read_error(p)) return DONE;
   uint64_t offset = 0, len = 0;
   if (!kernel_call(p, p->cx, OUTPUT_OFFSET, 0, 0, &offset) || !kernel_call(p, p->cx, OUTPUT_LENGTH, 0, 0, &len) ||

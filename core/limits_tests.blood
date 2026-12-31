@@ -1,0 +1,136 @@
+namespace extism
+
+priv fn edge() -> Manifest { Manifest.new(std.bytes.of_str(EDGE)) }
+
+test "stops a loop at the time limit" {
+    provide { Live, std.Log.Null, std.sys.Clock.Live } {
+        let p = Plugin.open(edge().with_timeout_ms(200), [])?
+        defer Plugin.close(move p)
+        let from = std.sys.Clock.now()
+        let spin: Result<Vec<u8>, CallError> = try p.call("spin", [])
+        let took_ms = (std.sys.Clock.now() - from) / 1_000_000
+        assert spin == Result.Err(CallError.Timeout { after_ms: 200 })
+        assert took_ms >= 200 && took_ms < 2_000
+        assert p.call_text("echo", "after")? == "after"
+    }
+}
+
+test "stops a loop at a very short time limit" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge().with_timeout_ms(1), [])?
+        defer Plugin.close(move p)
+        for _i in 0..20 {
+            let spin: Result<Vec<u8>, CallError> = try p.call("spin", [])
+            assert spin == Result.Err(CallError.Timeout { after_ms: 1 })
+        }
+    }
+}
+
+test "counts the time of a host function" {
+    provide { Live, std.Log.Null } {
+        let manifest = Manifest.new(std.bytes.of_str(SHOUT)).with_timeout_ms(50)
+        let p = Plugin.open(move manifest, [HostFn.block("shout")])?
+        defer Plugin.close(move p)
+        // Another plug-in uses up the time.
+        let other = Plugin.open(edge().with_timeout_ms(200), [])?
+        defer Plugin.close(move other)
+        let slow: Result<Vec<u8>, CallError> = try p.call_with("run", [], { _c =>
+            let spin: Result<Vec<u8>, CallError> = try other.call("spin", [])
+            if spin is .Ok(_) { "it did not wait" } else { "late" }
+        })
+        assert slow == Result.Err(CallError.Timeout { after_ms: 50 })
+        assert p.call_with("run", [], { _c => "in time" })? == std.bytes.of_str("in time")
+    }
+}
+
+test "a full stack is a trap" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge(), [])?
+        defer Plugin.close(move p)
+        let deep: Result<Vec<u8>, CallError> = try p.call("deep", [])
+        assert deep is .Err(CallError.Trap { trap: 0, .. })
+        assert p.call_text("echo", "after")? == "after"
+    }
+}
+
+test "starts a new instance after a trap" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge(), [])?
+        defer Plugin.close(move p)
+        let dirty: Result<Vec<u8>, CallError> = try p.call("dirty", [])
+        assert dirty is .Err(CallError.Trap { trap: 9, .. })
+        let count: Result<Vec<u8>, CallError> = try p.call("count", [])
+        assert count is .Err(CallError.Plugin { code: 1, .. })
+    }
+}
+
+test "keeps the instance after a failure" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge(), [])?
+        defer Plugin.close(move p)
+        let one: Result<Vec<u8>, CallError> = try p.call("count", [])
+        assert one is .Err(CallError.Plugin { code: 1, .. })
+        let two: Result<Vec<u8>, CallError> = try p.call("count", [])
+        assert two is .Err(CallError.Plugin { code: 2, .. })
+    }
+}
+
+test "keeps variables after a new instance" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(env().with_max_var_bytes(60), [])?
+        defer Plugin.close(move p)
+        p.call("set", std.bytes.of_str("kone"))?
+        let full: Result<Vec<u8>, CallError> = try p.call("set", std.bytes.of_str("jtwo"))
+        assert full is .Err(CallError.VarsFull { .. })
+        assert p.call_text("get", "k")? == "one"
+    }
+}
+
+test "limits the memory" {
+    provide { Live, std.Log.Null } {
+        let small = Plugin.open(edge().with_max_pages(50), [])?
+        defer Plugin.close(move small)
+        let grow: Result<Vec<u8>, CallError> = try small.call("grow", [])
+        assert grow is .Err(CallError.Plugin { code: 9, .. })
+        let large = Plugin.open(edge(), [])?
+        defer Plugin.close(move large)
+        let _ = large.call("grow", [])?
+    }
+}
+
+test "input over the memory limit is a failure" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge().with_max_pages(20), [])?
+        defer Plugin.close(move p)
+        let big: Result<Vec<u8>, CallError> = try p.call("echo", Vec.filled<u8>(10_000_000, 7))
+        assert big is .Err(CallError.Trap { .. })
+        assert p.call_text("echo", "after")? == "after"
+    }
+}
+
+test "a limit that is too small for Extism does not load" {
+    provide { Live } {
+        let small: Result<(), LoadError> = try {
+            let p = Plugin.open(edge().with_max_pages(0), [])?
+            Plugin.close(move p)
+        }
+        assert small is .Err(LoadError.Invalid { .. })
+    }
+}
+
+priv fn call_alone(name: str) -> str needs { Wasmtime, Http, std.Log } fails { CallError } {
+    let p = Plugin.open(edge().with_timeout_ms(300), []) catch { e => return "$e" }
+    defer Plugin.close(move p)
+    p.call_text(name, "hi")?
+}
+
+test "runs two plug-ins at the same time" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks } {
+        scope {
+            let spin = fork { try call_alone("spin") }
+            let echo = fork { try call_alone("echo") }
+            assert echo.join_ok() == Result.Ok("hi")
+            assert spin.join_ok() == Result.Err(CallError.Timeout { after_ms: 300 })
+        }
+    }
+}

@@ -10,6 +10,10 @@ pub struct Manifest {
     pub config: Map<str, str> = Map.new<str, str>()
     /// The limit for all variables together. Each one counts its key, its value and 48 bytes.
     pub max_var_bytes: u64 = 1_048_576
+    /// The limit for the time of one call, with its host functions and HTTP requests.
+    pub timeout_ms: Option<u64> = .None
+    /// The limit for each memory of the plug-in, in pages of 64 KiB. Extism's own memory has the same limit.
+    pub max_pages: Option<u32> = .None
 }
 
 /// A manifest with a module, and without config.
@@ -29,5 +33,17 @@ pub fn Manifest.with_config(move m: Manifest, key: str, value: str) -> Manifest 
 /// Changes the limit for the variables. With 0, the plug-in cannot keep variables.
 pub fn Manifest.with_max_var_bytes(move m: Manifest, bytes: u64) -> Manifest {
     m.max_var_bytes = bytes
+    m
+}
+
+/// Stops each call that takes more than `ms` milliseconds. A host function that is running comes to its end first.
+pub fn Manifest.with_timeout_ms(move m: Manifest, ms: u64) -> Manifest {
+    m.timeout_ms = .Some(ms)
+    m
+}
+
+/// Limits each memory of the plug-in to `pages` pages of 64 KiB.
+pub fn Manifest.with_max_pages(move m: Manifest, pages: u32) -> Manifest {
+    m.max_pages = .Some(pages)
     m
 }
