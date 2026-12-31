@@ -86,10 +86,11 @@ All are in `examples/market/`, and are members of the workspace:
 | `googlepay` | `googlepay` | Pays with a Google Pay token | `market.api`, `market.pdk` |
 | `paypal` | `paypal` | Pays with the email address of an account | `market.api`, `market.pdk` |
 
-These are 13 small packages. Each plug-in is one file of about 30 lines, its tests, and its `package.blood`.
+These are 13 small packages. Each plug-in is one file of about 30 lines, its tests, and its `package.blood`. The work added a package for
+tests only, `market.fixtures` in `fixtures/`. It makes small modules in the text format, for the tests of the host and of the contract check.
 
-**One module, four cards.** The host opens `card.wasm` four times, with a different config: the brand, the first digits, and the number of
-digits. To the host, these are four plug-ins. This shows that a plug-in is a module **and** its config. The first digits can be ranges:
+**One module, four cards.** The host opens `card.wasm` four times, with a different config: the brand, the first digits, the number of
+digits, and a test number, which `method` shows as the example. To the host, these are four plug-ins. This shows that a plug-in is a module **and** its config. The first digits can be ranges:
 
 | Card | First digits | Digits |
 | --- | --- | --- |
@@ -98,7 +99,7 @@ digits. To the host, these are four plug-ins. This shows that a plug-in is a mod
 | American Express | `34,37` | 15 |
 | Discover | `6011,644-649,65` | 16 |
 
-The builder checks these numbers against a public source. The table is a simple version of the real rules.
+The builder checked these numbers against a public source. The table is a simple version of the real rules.
 
 The library and the program are two packages, because Blood does not permit a `main` with `std.sys.Host` in a package that others
 depend on.
@@ -186,6 +187,8 @@ moonrepo uses a minimum version of the host instead. The guide compares both.
 - One `run_*` function for each export. It reads the input, runs a Blood function with types, and writes the output.
 - For payments, `run_pay` and `run_refund` also keep the keys and the receipts. The author of a payment plug-in writes only the check of
   the fields, such as the digits of a card number.
+- `find_offer`, `hold`, `charge` and `amount`, the steps that all rental plug-ins do, with one type of failure, `NotBooked`. `stop` ends a call
+  if the plug-in cannot work, such as without its config.
 - `service Store`, with `get` and `set`, on the variables of Extism, and a layer for tests. The inventory and the payments keep their
   data there (my call).
 - `service Settings`, to read the config of the plug-in, and a layer for tests. The card plug-in reads its brand there.
@@ -206,8 +209,8 @@ A file `market.json` says what the marketplace has. moonrepo also has its plug-i
   "inventory": { "module": "inventory.wasm" },
   "rentals": [{ "module": "sailboats.wasm" }, { "module": "jetskis.wasm" }, { "module": "videos.wasm" }],
   "payments": [
-    { "module": "card.wasm", "config": { "id": "visa", "title": "Visa", "prefixes": "4", "digits": "16" } },
-    { "module": "card.wasm", "config": { "id": "discover", "title": "Discover", "prefixes": "6011,644-649,65", "digits": "16" } },
+    { "module": "card.wasm", "config": { "id": "visa", "title": "Visa", "prefixes": "4", "digits": "16", "example": "4242424242424242" } },
+    { "module": "card.wasm", "config": { "id": "discover", "title": "Discover", "prefixes": "6011,644-649,65", "digits": "16", "example": "6011111111111117" } },
     { "module": "applepay.wasm" },
     { "module": "googlepay.wasm" },
     { "module": "paypal.wasm" }
@@ -297,7 +300,7 @@ plug-in does: it gives the key to the payment company.
 
 ## The contract check
 
-`market-check FILE` tells the author of a plug-in if the host will accept it. It uses the finished `.wasm` file, so it works for each
+`market-check MODULE [NAME=VALUE]...` tells the author of a plug-in if the host will accept it. It uses the finished `.wasm` file, so it works for each
 language. For a rental plug-in, it checks that:
 
 - the module loads, registers, and has valid offers with different ids;
@@ -305,7 +308,8 @@ language. For a rental plug-in, it checks that:
 - no free unit, a declined payment, an unknown offer and a missing field each give `Booked.Refused`.
 
 For a payment plug-in, it checks that the examples of its needs pay, that a missing field is declined, that the same key pays one time, and
-that a refund is safe to repeat. For the inventory, it does the same with `take` and `release`. `market-check` can also take a config.
+that a refund is safe to repeat. For the inventory, it does the same with `take` and `release`. The pairs are the config. The kind of plug-in
+comes from its functions `book`, `pay` or `take`.
 
 The Component Model checks types before it connects two components. Extism cannot, so this program and `register` do that work.
 
@@ -339,7 +343,8 @@ Technical English, as in the other guides.
 - `blood test`: each plug-in without Wasm, with the `Fake` layers. The host with small modules in the text format, for each failure in this
   document. A new test in `core` for a call from plug-in to plug-in, which has no test today.
 - `scripts/market.sh` builds all plug-ins, runs the contract check on each, gives the program a list of commands, and compares its
-  output. It also follows the kayak guide in a copy of the repository, and uses the same `market` program before and after.
+  output. The guides show the same files that this script runs. It also follows the kayak guide in a copy of the repository, and uses the same
+  `market` program before and after.
 - CI runs both on Linux and macOS. The script needs `wasm-ld`, which CI has.
 
 ## Left to the builder
