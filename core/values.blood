@@ -24,3 +24,120 @@ pub struct HostFn {
 
 /// A function that takes one block and returns one block. This is the usual form.
 pub fn HostFn.block(name: str) -> HostFn { HostFn { name: name.clone() } }
+
+/// A value that a plug-in and the host give to each other.
+@derive(Eq, Show)
+pub enum Value {
+    /// The bytes of a block. The SDK copies them, so there is no memory to free.
+    Block { data: Vec<u8> }
+    I32 { v: i32 }
+    I64 { v: i64 }
+    F32 { v: f32 }
+    F64 { v: f64 }
+    /// The answer of a function without a result.
+    None
+}
+
+/// A type that the closure of [[Plugin.call_with]] can return.
+pub trait Reply { fn value(move x: Self) -> Value }
+
+impl Reply for Value { fn value(move x: Self) -> Value { x } }
+impl Reply for str { fn value(move x: Self) -> Value { Value.Block { data: std.bytes.of_str(x) } } }
+impl Reply for Vec<u8> { fn value(move x: Self) -> Value { Value.Block { data: x } } }
+impl Reply for i32 { fn value(move x: Self) -> Value { Value.I32 { v: x } } }
+impl Reply for i64 { fn value(move x: Self) -> Value { Value.I64 { v: x } } }
+impl Reply for f32 { fn value(move x: Self) -> Value { Value.F32 { v: x } } }
+impl Reply for f64 { fn value(move x: Self) -> Value { Value.F64 { v: x } } }
+impl Reply for () { fn value(move _x: Self) -> Value { Value.None } }
+
+/// A call from the plug-in to a function of the host.
+@derive(Eq, Show)
+pub struct HostCall {
+    pub module: str
+    pub name: str
+    pub args: Vec<Value>
+}
+
+/// The first argument, as text. Bytes that are not UTF-8 become U+FFFD.
+pub fn HostCall.text(c: HostCall) -> str fails { CallError } { std.text.from_utf8_lossy(c.bytes()?) }
+
+/// The first argument, as bytes. Fails if it is not a block.
+pub fn HostCall.bytes(c: HostCall) -> Vec<u8> fails { CallError } {
+    if c.args.len() > 0 && c.args[0] is Value.Block { data } { return data.clone() }
+    fail CallError.BadReply { name: c.name.clone() }
+}
+
+/// The most parameters that a function can have. `shim.c` has the same number.
+priv const MAX_PARAMS: u64 = 16
+
+/// Makes the functions known to Wasmtime.
+priv fn define_all(raw: Raw, functions: [HostFn]) needs { Wasmtime } fails { LoadError } {
+    for i in 0..functions.len() {
+        let f = functions[i].clone()
+        let problem = if f.module == ENV_MODULE {
+            "is a function of Extism"
+        } else if f.params.len() > MAX_PARAMS {
+            "has more than $MAX_PARAMS parameters"
+        } else if functions[0..i].any({ g => g.name == f.name && g.module == f.module }) {
+            "is there two times"
+        } else {
+            ""
+        }
+        if !problem.is_empty() { fail LoadError.Invalid { message: "the host function `${f.name}` $problem" } }
+        let params: Vec<u8> = []
+        for param in f.params { params.push(letter(param)) }
+        let result: u8 = match f.result { .Some(t) => letter(t), .None => 0 }
+        if !Wasmtime.define(raw, std.bytes.of_str(f.module), std.bytes.of_str(f.name), params, result) {
+            fail LoadError.Invalid { message: "out of memory" }
+        }
+    }
+}
+
+/// The type in `shim.c`.
+priv fn letter(t: ValType) -> u8 {
+    match t { .Block => 'b', .I32 => 'i', .I64 => 'I', .F32 => 'f', .F64 => 'd' }
+}
+
+/// Reads the arguments of a call of `f`.
+priv fn read_args(raw: Raw, f: HostFn) -> Vec<Value> needs { Wasmtime } {
+    let args: Vec<Value> = []
+    for i in 0..f.params.len() {
+        let bits = Wasmtime.arg_number(raw, i)
+        args.push(match f.params[i] {
+            .Block => Value.Block { data: arg_bytes(raw, i) }
+            .I32 => Value.I32 { v: signed32(bits) }
+            .I64 => Value.I64 { v: signed64(bits) }
+            .F32 => Value.F32 { v: std.f32.from_bits((bits & 0xffff_ffff).to_u32()) }
+            .F64 => Value.F64 { v: std.f64.from_bits(bits) }
+        })
+    }
+    args
+}
+
+/// Gives `value` to the plug-in as the answer of `f`, and returns the next event.
+priv fn reply(raw: Raw, f: HostFn, move value: Value) -> i32 needs { Wasmtime } fails { CallError } {
+    match (f.result, value) {
+        (.Some(.Block), .Block { data }) => Wasmtime.answer(raw, data)
+        (.Some(.I32), .I32 { v }) => Wasmtime.answer_number(raw, bits32(v))
+        (.Some(.I64), .I64 { v }) => Wasmtime.answer_number(raw, bits64(v))
+        (.Some(.F32), .F32 { v }) => Wasmtime.answer_number(raw, std.f32.to_bits(v).to_u64())
+        (.Some(.F64), .F64 { v }) => Wasmtime.answer_number(raw, std.f64.to_bits(v))
+        (.None, .None) => Wasmtime.answer(raw, [])
+        _ => fail CallError.BadReply { name: f.name.clone() }
+    }
+}
+
+/// The number with the bits of `bits`, in two's complement.
+priv fn signed64(bits: u64) -> i64 {
+    if bits <= std.i64.MAX.to_u64() { bits.to_i64() } else { -(~bits).to_i64() - 1 }
+}
+
+priv fn bits64(v: i64) -> u64 { if v >= 0 { v.to_u64() } else { ~(-(v + 1)).to_u64() } }
+
+/// As [[signed64]], for the low 32 bits.
+priv fn signed32(bits: u64) -> i32 {
+    let low = (bits & 0xffff_ffff).to_i64()
+    (if low < 0x8000_0000 { low } else { low - 0x1_0000_0000 }).to_i32()
+}
+
+priv fn bits32(v: i32) -> u64 { bits64(v.to_i64()) & 0xffff_ffff }

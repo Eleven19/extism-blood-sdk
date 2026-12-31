@@ -1,0 +1,136 @@
+namespace extism
+
+service Voice { fn shout(text: str) -> str; }
+layer Voice.Loud: Voice { fn shout(text: str) -> str { std.text.ascii_upper_str(text) } }
+
+@derive(Copy, Eq, Show)
+enum Mine { No }
+
+priv fn shouter() -> Plugin needs { Wasmtime } fails { LoadError } {
+    Plugin.open(Manifest.new(std.bytes.of_str(SHOUT)), [HostFn.block("shout")])?
+}
+
+test "answers with a closure" {
+    provide { Live, std.Log.Null, Voice.Loud } {
+        let p = shouter()?
+        defer Plugin.close(move p)
+        let calls: u64 = 0
+        let out = p.call_with("run", std.bytes.of_str("hi"), { c => calls = calls + 1; Voice.shout(c.text()?) })?
+        assert std.text.from_utf8(out)? == "HI"
+        assert calls == 1
+        let empty = p.call_with("run", std.bytes.of_str("hi"), { _c => "" })?
+        assert empty.len() == 0
+        let bytes = p.call_with("run", std.bytes.of_str("hi"), { c => c.bytes()? })?
+        assert std.text.from_utf8(bytes)? == "hi"
+    }
+}
+
+test "gives the failure of the closure with its type" {
+    provide { Live, std.Log.Null } {
+        let p = shouter()?
+        defer Plugin.close(move p)
+        let failed: bool = try {
+            let _ = p.call_with("run", std.bytes.of_str("hi"), { c => if c.name == "shout" { fail Mine.No }; "x" })?
+            false
+        } catch {
+            Mine.No => true
+            _ => ?
+        }
+        assert failed
+        let out = p.call_with("run", std.bytes.of_str("hi"), { _c => "again" })?
+        assert std.text.from_utf8(out)? == "again"
+    }
+}
+
+test "refuses an answer of the wrong type" {
+    provide { Live, std.Log.Null } {
+        let p = shouter()?
+        defer Plugin.close(move p)
+        let number: Result<Vec<u8>, CallError> = try p.call_with("run", [], { _c => 5i64 })
+        assert number == Result.Err(CallError.BadReply { name: "shout" })
+        let nothing: Result<Vec<u8>, CallError> = try p.call_with("run", [], { _c => () })
+        assert nothing == Result.Err(CallError.BadReply { name: "shout" })
+        let no_closure: Result<Vec<u8>, CallError> = try p.call("run", [])
+        assert no_closure == Result.Err(CallError.BadReply { name: "shout" })
+    }
+}
+
+test "gives and gets numbers" {
+    let text = r#"(module
+      (import "extism:host/user" "mix" (func $mix (param i32 i64 f32 f64) (result f64)))
+      (import "extism:host/user" "neg" (func $neg (result i32)))
+      (import "extism:host/user" "small" (func $small (result f32)))
+      (import "extism:host/user" "tell" (func $tell (param i64)))
+      (func (export "run") (result i32)
+        (call $tell (i64.const -9223372036854775808))
+        (if (f64.ne (call $mix (i32.const -1) (i64.const -2) (f32.const 0.5) (f64.const -0.25)) (f64.const 1.5)) (then (return (i32.const 1))))
+        (if (f32.ne (call $small) (f32.const -0.5)) (then (return (i32.const 2))))
+        (i32.ne (call $neg) (i32.const -7))))"#
+    let functions: Vec<HostFn> = [
+        HostFn { name: "mix", params: [.I32, .I64, .F32, .F64], result: .Some(.F64) }
+        HostFn { name: "neg", params: [], result: .Some(.I32) }
+        HostFn { name: "small", params: [], result: .Some(.F32) }
+        HostFn { name: "tell", params: [.I64], result: .None }
+    ]
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(text)), move functions)?
+        defer Plugin.close(move p)
+        let seen: Vec<Value> = []
+        p.call_with("run", [], { c =>
+            for arg in c.args { seen.push(arg.clone()) }
+            match c.name {
+                "mix" => Value.F64 { v: 1.5 }
+                "neg" => Value.I32 { v: -7 }
+                "small" => Value.F32 { v: -0.5 }
+                _ => Value.None
+            }
+        })?
+        assert seen == [
+            Value.I64 { v: std.i64.MIN }
+            Value.I32 { v: -1 }
+            Value.I64 { v: -2 }
+            Value.F32 { v: 0.5 }
+            Value.F64 { v: -0.25 }
+        ]
+    }
+}
+
+test "tells functions of the same name apart" {
+    let text = r#"(module
+      (import "a" "f" (func $a (result i32)))
+      (import "b" "f" (func $b (result i32)))
+      (func (export "run") (result i32) (i32.sub (i32.sub (call $b) (call $a)) (i32.const 10))))"#
+    let one = HostFn { name: "f", module: "a", params: [], result: .Some(.I32) }
+    let two = HostFn { name: "f", module: "b", params: [], result: .Some(.I32) }
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(text)), [move one, move two])?
+        defer Plugin.close(move p)
+        let _ = p.call_with("run", [], { c => if c.module == "a" { 1i32 } else { 11i32 } })?
+    }
+}
+
+priv fn refused(move functions: Vec<HostFn>) -> bool needs { Wasmtime } {
+    try {
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(SMALL)), move functions)?
+        Plugin.close(move p)
+        false
+    } catch {
+        LoadError.Invalid { message } => message.contains("the host function `")
+        e => e is LoadError.BadManifest { .. }
+    }
+}
+
+test "refuses functions that hide others" {
+    provide { Live } {
+        assert refused([HostFn.block("f"), HostFn.block("f")])
+        assert refused([HostFn { name: "alloc", module: "extism:host/env" }])
+        assert !refused([HostFn.block("f"), HostFn { name: "f", module: "a" }])
+        assert refused([HostFn { name: "f", params: Vec.filled<ValType>(17, .I32) }])
+    }
+}
+
+test "refuses the wrong argument" {
+    let c = HostCall { module: "m", name: "f", args: [Value.I32 { v: 1 }] }
+    let text: Result<str, CallError> = try c.text()
+    assert text == Result.Err(CallError.BadReply { name: "f" })
+}

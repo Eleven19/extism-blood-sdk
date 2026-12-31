@@ -10,17 +10,18 @@ pub bundle Live = { Wasmtime, Http.Denied }
 pub linear struct Plugin {
     priv raw: Raw
     priv state: State
+    priv functions: Vec<HostFn>
 }
 
 /// Loads the plug-in of `manifest`. `functions` are the functions of the host that it can call.
 pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plugin
     needs { Wasmtime } fails { LoadError }
 {
-    let _ = functions
     let raw = Wasmtime.new(-1) ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
     errdefer Wasmtime.close(raw)
+    define_all(raw, functions)?
     if !Wasmtime.load(raw, manifest.wasm) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
-    Plugin { raw, state: state_of(move manifest) }
+    Plugin { raw, state: state_of(move manifest), functions }
 }
 
 /// Stops the plug-in and frees its memory.
@@ -33,13 +34,37 @@ pub fn Plugin.close(move p: Plugin) needs { Wasmtime } {
 pub fn Plugin.has(p: Plugin, name: str) -> bool needs { Wasmtime } { Wasmtime.has(p.raw, std.bytes.of_str(name)) }
 
 /// Calls the function `name` with `input`, and returns its output.
+///
+/// If the plug-in calls functions of the host, use [[Plugin.call_with]].
 pub fn Plugin.call(mut p: Plugin, name: str, input: [u8]) -> Vec<u8>
     needs { Wasmtime, Http, std.Log } fails { CallError }
+{
+    p.call_with<Value>(name, input, { c => fail CallError.BadReply { name: c.name.clone() } })?
+}
+
+/// As [[Plugin.call]], with `host` as the answer to all functions of the host.
+///
+/// `host` is ordinary code: it can use services, change local variables, and fail with an error type
+/// of its own, which this function gives to its caller. It cannot call the same plug-in.
+pub fn Plugin.call_with<R: Reply + std.Storable>(mut p: Plugin, name: str, input: [u8], host: (HostCall) -> R fails E) -> Vec<u8>
+    needs { Wasmtime, Http, std.Log } fails { CallError, E }
 {
     let raw = p.raw
     errdefer Wasmtime.abort(raw)
     let event = Wasmtime.start(raw, std.bytes.of_str(name), input, 0)
-    while event == HOST_CALL { event = answer_env(mut p.state, raw)? }
+    while event == HOST_CALL {
+        let module = read_text(raw, MODULE)
+        if module == ENV_MODULE {
+            event = answer_env(mut p.state, raw)?
+            continue
+        }
+        let called = read_text(raw, FUNCTION)
+        let f = p.functions.find({ f => f.name == called && f.module == module }) ?? {
+            fail CallError.BadReply { name: called }
+        }
+        let answer = host(HostCall { module, name: called, args: read_args(raw, f) })?
+        event = reply(raw, f, Reply.value(move answer))?
+    }
     finish(raw, event, name)?
 }
 
