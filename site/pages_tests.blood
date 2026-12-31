@@ -53,6 +53,8 @@ test "makes the complete site, and each link goes somewhere" {
                 let text = std.text.from_utf8_lossy(file.bytes)
                 assert !text.contains("{version}") && !text.contains("extism-blood-pdk\"")
                 assert text.contains("<link rel=\"describedby\" type=\"text/plain\" href=\"/extism-blood-sdk/llms.txt\">")
+                assert text.contains("localStorage.getItem(\"theme\")")
+                assert text.contains("data-theme-set=\"light\"") && text.contains("data-theme-set=\"dark\"") && text.contains("data-theme-set=\"system\"")
             }
         }
         let texts = Map.new<str, str>()
