@@ -1,7 +1,7 @@
 # Examples
 
-Three complete hosts are in the repository, and two applications that have their own plug-ins: [hello](#hello) and
-[market](#market). Each of the three hosts calls a plug-in from the [examples of the
+The repository has a [WASI command and host](wasi.md) and two applications with their own plug-ins, [hello](#hello) and
+[market](#market). Three more hosts each call a plug-in from the [examples of the
 PDK](https://eleven19.github.io/extism-blood-pdk/examples/). CI builds them and compares their plug-ins in this SDK, in
 Extism's own library and in the Extism CLI.
 

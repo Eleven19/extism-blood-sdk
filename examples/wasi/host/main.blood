@@ -1,0 +1,22 @@
+namespace wasi_host
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let args = std.os.args()
+        if args.is_empty() || args.len() > 2 {
+            std.sys.Stdio.eprintln("Usage: wasi_host MODULE [FOLDER]")
+            return
+        }
+        let manifest = extism.Manifest.file(args[0])?
+            .with_wasi_output()
+            .with_fuel(10_000_000)
+            .with_timeout_ms(2_000)
+            .with_max_pages(256)
+        if args.len() == 2 {
+            manifest = manifest.with_allowed_path(args[1], "/dock")
+        }
+        let guest = extism.Plugin.open(move manifest, [])?
+        defer extism.Plugin.close(move guest)
+        let _ = guest.call("_start", [])?
+    }
+}

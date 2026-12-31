@@ -155,6 +155,7 @@ pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails {
         <tr><td><a href="$base/manifest/#variables">Variables</a></td><td><a href="$base/reference/#manifestwith_max_var_bytes"><code>with_max_var_bytes</code></a></td><td>They have a limit of 1 MiB</td></tr>
         <tr><td><a href="$base/logging/">The log</a></td><td>A layer of <code>std.Log</code></td><td>The program does not compile</td></tr>
         <tr><td><a href="$base/http/">An HTTP request</a></td><td><a href="$base/reference/#extismhttplive"><code>extism.http.Live</code></a> and an allowed host</td><td>The call fails</td></tr>
+        <tr><td><a href="$base/wasi/">WASI files</a></td><td><a href="$base/reference/#manifestwith_wasi"><code>with_wasi</code></a> and <a href="$base/reference/#manifestwith_allowed_path"><code>with_allowed_path</code></a></td><td>WASI is off</td></tr>
         <tr><td><a href="$base/host-functions/">Your own function</a></td><td><a href="$base/reference/#plugincall_with"><code>call_with</code></a></td><td>The plug-in does not load</td></tr>
         <tr><td><a href="$base/limits/">Time and memory</a></td><td><a href="$base/reference/#manifestwith_timeout_ms"><code>with_timeout_ms</code></a>, <a href="$base/reference/#manifestwith_max_pages"><code>with_max_pages</code></a></td><td>It gets as much as it wants</td></tr>
         </tbody></table></div>

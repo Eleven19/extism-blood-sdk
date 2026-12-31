@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 321">
+<!-- The input changes. The guest always prints before it tries to save. -->
+<g transform="rotate(-8 76 50)">
+<use href="#cast-paper" x="40" y="12" width="68" height="78"/>
+</g>
+<text class="p-code" x="119" y="48">name.txt</text>
+<text x="119" y="74">Ben</text>
+<path class="p-line" d="M218 54H259" marker-end="url(#cast-plain)"/>
+<use href="#cast-plugin" x="256" y="0" width="88" height="112"/>
+<path class="p-line-ask" d="M265 94Q253 108 231 108H187Q173 108 173 122V155" marker-end="url(#cast-to-host)"/>
+<path class="p-line-ask" d="M335 94Q347 108 369 108H427Q441 108 441 122V147"/>
+<text class="p-end" x="158" y="137">1. Print pass</text>
+<text class="p-end" x="426" y="137">2. Save fails</text>
+<circle class="p-pill-ask" cx="441" cy="158" r="15"/>
+<path class="p-line-ask" d="M435 152L447 164M447 152L435 164"/>
+
+<!-- Ben's new pass appears on the screen. -->
+<ellipse class="p-shadow" cx="158" cy="277" rx="131" ry="8"/>
+<path class="p-soft-lo" d="M152 233H194L199 268H147Z"/>
+<rect class="p-quiet" x="122" y="266" width="102" height="9" rx="4"/>
+<rect class="p-win-bg" x="70" y="165" width="206" height="94" rx="10"/>
+<rect class="p-win-pane" x="76" y="171" width="194" height="81" rx="5"/>
+<rect class="p-soft" x="81" y="175" width="184" height="15" rx="4"/>
+<circle class="p-ask-mid" cx="93" cy="182.5" r="4"/>
+<circle class="p-hat-lo" cx="106" cy="182.5" r="4"/>
+<circle class="p-answer-mid" cx="119" cy="182.5" r="4"/>
+<text class="p-mid p-code" x="178" y="213">Boarding pass</text>
+<text class="p-mid p-code" x="178" y="241">for Ben</text>
+<use href="#cast-ben" x="0" y="154" width="100" height="127"/>
+<text class="p-mid" x="173" y="307">On screen</text>
+
+<!-- The old pass is still in the folder. -->
+<ellipse class="p-shadow" cx="452" cy="277" rx="134" ry="8"/>
+<path class="p-wood-lo" d="M326 271L317 193Q316 183 326 183H380L394 195H507Q514 195 513 204L506 271Z"/>
+<path class="p-hat-lo" d="M327 267L318 190Q318 180 327 180H380L394 192H504Q512 192 511 201L506 267Z"/>
+<path class="p-wood" d="M330 275L317 226Q316 218 325 218H511Q519 218 517 228L506 275Z"/>
+<path class="p-wood-hi" d="M330 270L317 225Q316 217 325 217H511Q519 217 517 227L506 270Z"/>
+<g transform="rotate(-5 416 223)">
+<use href="#cast-boarding-pass" x="332" y="184" width="170" height="76"/>
+<text class="p-mid" x="431" y="226">Ada</text>
+</g>
+<use href="#cast-ada" x="486" y="144" width="108" height="137"/>
+<text class="p-mid p-code" x="417" y="307">pass.txt</text>
+</svg>

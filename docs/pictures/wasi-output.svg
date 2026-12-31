@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 289">
+<!-- The guest writes the same message in both runs. -->
+<rect class="p-shadow" x="10" y="12" width="286" height="193" rx="14"/>
+<rect class="p-room-plain" x="6" y="7" width="286" height="193" rx="14"/>
+<text class="p-mid p-code" x="149" y="40">with_wasi()</text>
+<rect class="p-shadow" x="311" y="12" width="282" height="193" rx="14"/>
+<rect class="p-room-plain" x="307" y="7" width="282" height="193" rx="14"/>
+<text class="p-mid p-code" x="448" y="40">with_wasi_output()</text>
+
+<use href="#cast-plugin" x="9" y="54" width="79" height="100"/>
+<use href="#cast-plugin" x="308" y="54" width="79" height="100"/>
+<path class="p-line-ask p-dash" d="M77 111H103"/>
+<path class="p-line-ask" d="M376 111H439" marker-end="url(#cast-to-host)"/>
+<path class="p-line-quiet" d="M102 102L120 120M102 120L120 102"/>
+<g transform="translate(139 67)">
+<rect class="p-shadow" x="4" y="5" width="136" height="84" rx="9"/>
+<rect class="p-win-bg" width="136" height="84" rx="9"/>
+<rect class="p-win-pane" x="5" y="5" width="126" height="74" rx="5"/>
+<rect class="p-soft" x="5" y="5" width="126" height="20" rx="4"/>
+<circle class="p-ask-mid" cx="17" cy="15" r="4"/>
+<circle class="p-hat-lo" cx="30" cy="15" r="4"/>
+<circle class="p-answer-mid" cx="43" cy="15" r="4"/>
+<path class="p-line-quiet" d="M18 47L24 53L18 59"/>
+</g>
+<g transform="translate(446 67)">
+<rect class="p-shadow" x="4" y="5" width="136" height="84" rx="9"/>
+<rect class="p-win-bg" width="136" height="84" rx="9"/>
+<rect class="p-win-pane" x="5" y="5" width="126" height="74" rx="5"/>
+<rect class="p-soft" x="5" y="5" width="126" height="20" rx="4"/>
+<circle class="p-ask-mid" cx="17" cy="15" r="4"/>
+<circle class="p-hat-lo" cx="30" cy="15" r="4"/>
+<circle class="p-answer-mid" cx="43" cy="15" r="4"/>
+<path class="p-line-quiet" d="M18 47L24 53L18 59"/>
+<text class="p-code" x="38" y="59">Hello!</text>
+</g>
+<text class="p-mid" x="149" y="183">Output discarded</text>
+<text class="p-mid" x="448" y="183">Output to the host</text>
+
+<!-- The output switch does not open a directory. -->
+<rect class="p-room-host" x="6" y="218" width="583" height="62" rx="12"/>
+<path class="p-hat-lo" d="M33 230H56L63 237H98V267H33Z"/>
+<path class="p-wood-hi" d="M29 242H102L97 270H34Z"/>
+<path class="p-line-pupil" d="M59 249V243A7 7 0 0 1 73 243V249"/>
+<rect class="p-hat-light" x="54" y="248" width="24" height="18" rx="3"/>
+<path class="p-line-pupil" d="M66 254V260"/>
+<text class="p-mid" x="341" y="256">Folder access needs separate permission</text>
+</svg>

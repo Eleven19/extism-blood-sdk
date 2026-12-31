@@ -35,6 +35,7 @@ pub fn sections() -> Vec<Section> {
         Section { title: "Guides", pages: [
             Page { slug: "calls", title: "Calls and failures", summary: "Send text, JSON or bytes, and handle each way to fail." }
             Page { slug: "manifest", title: "Manifest, config and variables", summary: "Link modules, enable WASI, and give settings to the plug-in." }
+            Page { slug: "wasi", title: "Run a WASI command", summary: "Build a Blood guest and host, read a name, and save a boarding pass with WASI Preview 1." }
             Page { slug: "host-functions", title: "Host functions", summary: "Answer a plug-in with a closure of your program." }
             Page { slug: "logging", title: "Logging", summary: "See what the plug-in writes to the log." }
             Page { slug: "http", title: "HTTP", summary: "Let a plug-in send requests to the servers that you allow." }
@@ -56,7 +57,7 @@ pub fn sections() -> Vec<Section> {
         ] }
         Section { title: "Look it up", pages: [
             Page { slug: "reference", title: "API reference", summary: "Every public function, type, service and layer." }
-            Page { slug: "examples", title: "Examples", summary: "Three complete hosts, and two applications with their plug-ins." }
+            Page { slug: "examples", title: "Examples", summary: "Three hosts for PDK plug-ins, a WASI command, and two applications." }
             Page { slug: "how-it-works", title: "How it works", summary: "Wasmtime, the C file, and the thread of each plug-in." }
             Page { slug: "differences", title: "Differences from the Rust SDK", summary: "Compare runtime features and host policies." }
             Page { slug: "troubleshooting", title: "Troubleshooting", summary: "What an error message means, and what to do." }

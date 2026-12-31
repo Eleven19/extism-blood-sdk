@@ -155,6 +155,8 @@ jobs:
         run: blood test --tsan
         env:
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/tsan.supp
+      - name: Run the WASI guide
+        run: python3 examples/wasi/check.py
       - run: scripts/acceptance.sh
       - run: scripts/market.sh
       - run: scripts/readme_test.sh
