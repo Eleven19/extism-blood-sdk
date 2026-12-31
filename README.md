@@ -20,7 +20,7 @@ You need Blood 0.0.28, and `clang` from LLVM 22. The SDK works on Linux x86-64, 
 ```sh
 blood new hello
 cd hello
-blood pkg add github:Eleven19/extism-blood-sdk@v0.2.0 --path core --name extism --caps Fs --allow-ffi
+blood pkg add github:Eleven19/extism-blood-sdk@v0.3.0 --path core --name extism --caps Fs --allow-ffi
 curl -LO https://github.com/extism/plugins/releases/download/v1.1.1/count_vowels.wasm
 ```
 
@@ -64,7 +64,7 @@ A plug-in cannot send requests until you do three things:
 1. Add the second package. The command stops, and prints `Grant` lines. Copy them into `package.blood`, and run the command again:
 
    ```sh
-   blood pkg add github:Eleven19/extism-blood-sdk@v0.2.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
+   blood pkg add github:Eleven19/extism-blood-sdk@v0.3.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
    ```
 
 2. Write `extism.http.Live` in place of `extism.Live`.
@@ -83,7 +83,7 @@ open <http://localhost:8080>.
 
 ## What it supports
 
-| Extism feature | Version 0.2.0 |
+| Extism feature | Version 0.3.0 |
 | --- | --- |
 | Calls with bytes, text and JSON | Yes |
 | Manifest in Extism's JSON form | Yes, with files, base64 data and optional downloads |
@@ -92,6 +92,8 @@ open <http://localhost:8080>.
 | HTTP | Yes, with TLS 1.3 and without redirects |
 | Limits for time, memory, variables and HTTP answers | Yes |
 | [WASI Preview 1](docs/wasi.md) | Off by default. The host can give read or write access to selected folders |
+| [WASI arguments and streams](docs/wasi-streams.md) | Supply arguments, environment variables and input bytes. Capture standard output and standard error separately |
+| [Reset a plug-in](docs/calls.md#reset-a-plug-in) | Clear guest memory and variables. Keep the configuration and plug-in ID |
 | [Linked modules and downloads](docs/manifest.md#more-than-one-module) | Yes, with a separate list of download hosts |
 | [Fuel](docs/limits.md#fuel) and [cancellation](docs/tasks.md#stop-a-call) | Yes |
 | Compile once and open many instances | Yes, with `CompiledPlugin` |
@@ -105,7 +107,7 @@ open <http://localhost:8080>.
 blood check && blood lint && blood test
 blood test --asan                            # Linux and macOS
 blood test --tsan                            # Linux and macOS
-python3 examples/wasi/check.py               # runs the WASI host and guest
+python3 examples/wasi/check.py               # runs the WASI command and reactor
 scripts/acceptance.sh                        # compares with other Extism hosts
 scripts/readme_test.sh                       # follows this README in an empty folder
 cd site && blood check && blood lint && blood test

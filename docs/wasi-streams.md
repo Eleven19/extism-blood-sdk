@@ -8,8 +8,8 @@ After a reset the next call reads Ada again.](pictures/wasi-gate.svg)
 
 ## Try it
 
-This guide uses the development version of the SDK. Version 0.2.0 runs the boarding pass command but does
-not have the stream and reset functions. From the root of this checkout, run these commands with Blood 0.0.28.
+Use SDK version 0.3.0 or later for the stream and reset functions. Run these commands from the root of the
+SDK repository with Blood 0.0.28.
 
 ```sh
 blood build wasi_capture.main -o dist/wasi_capture

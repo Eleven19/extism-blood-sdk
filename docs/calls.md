@@ -78,7 +78,7 @@ notebook stay.](pictures/after-failure.svg)
 
 ## Reset a plug-in
 
-The development version adds [`plugin.reset()`](reference.md#pluginreset).
+In version 0.3.0 or later, call [`plugin.reset()`](reference.md#pluginreset) to start over.
 It clears guest memory, Extism variables, captured streams and the last HTTP response data. It keeps the config,
 permissions, host functions and cancellation handle. It does not undo changes to files or other external services.
 The next call initializes the guest again. The [gate example](wasi-streams.md) shows what happens to standard input.

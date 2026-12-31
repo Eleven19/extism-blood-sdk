@@ -4,9 +4,15 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
+This release is for Blood 0.0.28 on Linux x86-64, macOS arm64 and Windows x86-64.
+WASI stays off by default. If you use both packages, update `extism` and `extism.http` together.
+
 ### Added
 
-- Explicit WASI arguments, environment variables and standard input. Capture standard output and standard error with a separate byte limit for each stream.
+- The host can supply WASI arguments, environment variables and standard input. It can capture up to 1 MiB per output
+  stream per call by default, set another limit and check whether the SDK discarded bytes.
 - A WASI reactor example and guide. The host boards two passengers and resets the guest.
 - `Plugin.reset`, `Plugin.id` and `Plugin.has_wasi` for control and identification of open plug-ins.
 

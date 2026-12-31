@@ -49,7 +49,7 @@ of `Plugin.call`. Standard input stays closed.
 the message to the host’s terminal. Both settings require separate permission for folder access.](pictures/wasi-output.svg)
 
 The [reactor guide](wasi-streams.md) shows how to supply arguments, environment variables and input bytes,
-and how to capture the two output streams separately. These options require the development version.
+and how to capture the two output streams separately. These options require SDK version 0.3.0 or later.
 
 This example gives the plug-in read access to one folder and its contents. The plug-in sees it as `/data`.
 
