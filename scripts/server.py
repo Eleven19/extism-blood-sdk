@@ -3,9 +3,13 @@
 POST /echo returns the request body, with the content type of the request. Other paths are 404.
 With the arguments CERTIFICATE KEY it uses TLS.
 """
+import faulthandler
 import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+# If the start takes this many seconds, show where it waits.
+faulthandler.dump_traceback_later(5)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -27,5 +31,6 @@ if len(sys.argv) == 3:
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(sys.argv[1], sys.argv[2])
     server.socket = tls.wrap_socket(server.socket, server_side=True)
+faulthandler.cancel_dump_traceback_later()
 print(server.server_port, flush=True)
 server.serve_forever()
