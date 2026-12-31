@@ -15,6 +15,9 @@ concurrency:
 
 env:
   LLVM: 22
+  # Not 1.6.3: its Linux x86-64 binary crashes at the start (extism/cli#115).
+  EXTISM_CLI: 1.6.2
+  LIBEXTISM_VERSION: 1.42.0
   # The commit of Blood v0.0.28. The installer checks the SHA-256 of what it downloads.
   BLOOD_INSTALLER: c3b7430d145ebedb7248e0b92a86780d14c8c211
 
@@ -29,8 +32,16 @@ jobs:
         include:
           - name: Linux x86-64
             os: ubuntu-26.04
+            extism: linux-amd64
+            extism_sha256: 6468da0fbf699455599a28eeeabe22c573e7d86859e6ff18e3eb08ec792b70ca
+            libextism: x86_64-unknown-linux-gnu
+            libextism_sha256: b4a5a743f7d01cc61284d810c43e36125979cf86a7ad45a11975aaa005c2a92e
           - name: macOS arm64
             os: macos-26
+            extism: darwin-arm64
+            extism_sha256: 1e442045b05ef4fe50bb99f9f1fd70808127688d9e548265638db2bd77b728f3
+            libextism: aarch64-apple-darwin
+            libextism_sha256: b9cd8deefe822da391fd39ceeb141cbc9f703eb13a0cb411562de25460479c3a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,6 +70,32 @@ jobs:
           sh "$RUNNER_TEMP/install-blood.sh" --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
+      - name: Install the Extism CLI
+        env:
+          PLATFORM: ${{ matrix.extism }}
+          SHA256: ${{ matrix.extism_sha256 }}
+        run: |
+          archive="$RUNNER_TEMP/extism.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/cli/releases/download/v$EXTISM_CLI/extism-v$EXTISM_CLI-$PLATFORM.tar.gz" \
+            -o "$archive"
+          echo "$SHA256  $archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar xzf "$archive" -C "$RUNNER_TEMP/bin" extism
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Install libextism
+        env:
+          PLATFORM: ${{ matrix.libextism }}
+          SHA256: ${{ matrix.libextism_sha256 }}
+        run: |
+          archive="$RUNNER_TEMP/libextism.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors "https://github.com/extism/extism/releases/download/v$LIBEXTISM_VERSION/libextism-$PLATFORM-v$LIBEXTISM_VERSION.tar.gz" \
+            -o "$archive"
+          echo "$SHA256  $archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/libextism"
+          tar xzf "$archive" -C "$RUNNER_TEMP/libextism"
+          echo "LIBEXTISM=$RUNNER_TEMP/libextism" >> "$GITHUB_ENV"
+
       - run: scripts/vendor_wasmtime.sh
       - run: scripts/kernel.sh --check
       - run: blood check
@@ -68,3 +105,4 @@ jobs:
       - run: blood test --tsan
         env:
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/tsan.supp
+      - run: scripts/acceptance.sh

@@ -1,0 +1,27 @@
+/// Gives the function `shout` to the plug-in `loud` of the PDK: `loud MODULE TEXT`.
+namespace loud
+
+/// What the program can do for the plug-in.
+service Voice { fn shout(text: str) -> str; }
+
+layer Capitals: Voice {
+    fn shout(text: str) -> str { std.text.upper(text) }
+}
+
+/// Calls the plug-in in the file `module`. The closure uses a service of the program.
+fn louder(module: str, text: str) -> str
+    needs { std.sys.Fs, std.Log, extism.Wasmtime, extism.Http, Voice }
+    fails { std.sys.IoError, extism.LoadError, extism.CallError }
+{
+    let plugin = extism.Plugin.open(extism.Manifest.file(module)?, [extism.HostFn.block("shout")])?
+    defer extism.Plugin.close(move plugin)
+    let output = plugin.call_with("loud", std.bytes.of_str(text), { call => Voice.shout(call.text()?) })?
+    std.text.from_utf8_lossy(output)
+}
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live, Capitals } {
+        let args = std.os.args()
+        std.sys.Stdio.write_out("${louder(args[0], args[1])?}\n")?
+    }
+}

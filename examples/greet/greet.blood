@@ -1,0 +1,27 @@
+/// Calls the plug-in `greet` of the PDK: `greet MODULE NAME`.
+namespace greet
+
+@derive(std.Json)
+struct Request { name: str }
+
+@derive(std.Json)
+struct Reply { greeting: str }
+
+/// The greeting for `name`, from the plug-in in the file `module`.
+fn greeting(module: str, name: str) -> str
+    needs { std.sys.Fs, std.Log, extism.Wasmtime, extism.Http }
+    fails { std.sys.IoError, extism.LoadError, extism.CallError }
+{
+    let manifest = extism.Manifest.file(module)?.with_config("greeting", "Good morning")
+    let plugin = extism.Plugin.open(move manifest, [])?
+    defer extism.Plugin.close(move plugin)
+    let reply: Reply = plugin.call_json("greet", Request { name: name.clone() })?
+    reply.greeting
+}
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let args = std.os.args()
+        std.sys.Stdio.write_out("${greeting(args[0], args[1])?}\n")?
+    }
+}

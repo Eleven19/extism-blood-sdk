@@ -1,0 +1,6 @@
+/// A program that calls a plug-in with JSON.
+Package {
+    name: "greet"
+    entry: "greet.main"
+    deps: [Dep { name: "extism", caps: [], allow_ffi: true }]
+}

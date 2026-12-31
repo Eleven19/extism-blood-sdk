@@ -1,0 +1,6 @@
+/// A program that gives a function to a plug-in.
+Package {
+    name: "loud"
+    entry: "loud.main"
+    deps: [Dep { name: "extism", caps: [], allow_ffi: true }]
+}

@@ -1,0 +1,21 @@
+/// Lets the plug-in `relay` of the PDK send a text to a server on this computer: `relay MODULE TEXT URL`.
+namespace relay
+
+/// The answer of the server at `url`, from the plug-in in the file `module`.
+fn relayed(module: str, text: str, url: str) -> str
+    needs { std.sys.Fs, std.Log, extism.Wasmtime, extism.Http }
+    fails { std.sys.IoError, extism.LoadError, extism.CallError }
+{
+    let manifest = extism.Manifest.file(module)?.with_config("url", url).with_allowed_host("127.0.0.1").with_timeout_ms(10_000)
+    let plugin = extism.Plugin.open(move manifest, [])?
+    defer extism.Plugin.close(move plugin)
+    plugin.call_text("relay", text)?
+}
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    // For servers on the internet with https, use extism.http.Live.
+    provide { std.sys.Host, std.Log.Null, extism.http.Unrestricted } {
+        let args = std.os.args()
+        std.sys.Stdio.write_out("${relayed(args[0], args[1], args[2])?}\n")?
+    }
+}
