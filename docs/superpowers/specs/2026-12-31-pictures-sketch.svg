@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 580">
+<!-- The sketch of the style "drops", which Damian selected on 2026-12-31, in light colors. -->
+<style>text{fill:#1b1c36;font:600 15px system-ui,sans-serif}.m{font:500 14.5px monospace}.q{fill:#b80f2c}.a{fill:#2747b5}.mid{text-anchor:middle}.aq,.aa,.ai{fill:none;stroke-width:2.5}.aq{stroke:#b80f2c}.aa{stroke:#2747b5}.ai{stroke:#1b1c36}</style>
+<defs>
+<marker id="mq" viewBox="0 0 10 12" refX="9" refY="6" markerWidth="10" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 6L0 12z" fill="#b80f2c"/></marker>
+<marker id="ma" viewBox="0 0 10 12" refX="9" refY="6" markerWidth="10" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 6L0 12z" fill="#2747b5"/></marker>
+<marker id="mi" viewBox="0 0 10 12" refX="9" refY="6" markerWidth="10" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 6L0 12z" fill="#1b1c36"/></marker>
+
+<!-- things -->
+<symbol id="jet" viewBox="0 0 64 40"><path d="M3 26h40c8 0 14-3 18-8-2 11-9 17-19 17H12C7 35 4 31 3 26z" fill="#1b1c36"/><path d="M12 25l3-8h17l5 8z" fill="currentColor"/><path d="M36 25l5-15M35 9h11" fill="none" stroke="#1b1c36" stroke-width="3.5" stroke-linecap="round"/></symbol>
+<symbol id="crate" viewBox="0 0 64 48"><g fill="#f6f7fb" stroke="#1b1c36" stroke-width="3" stroke-linejoin="round"><path d="M4 26h26v19H4zM33 26h26v19H33zM18 5h26v19H18z"/></g><path d="M12 35h10M41 35h10M26 14h10" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></symbol>
+<symbol id="card" viewBox="0 0 64 44"><rect x="3" y="3" width="58" height="38" rx="5" fill="#f6f7fb" stroke="#1b1c36" stroke-width="3"/><path d="M4 14h56" stroke="#1b1c36" stroke-width="7"/><path d="M11 30h18" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></symbol>
+
+<!-- B: drops -->
+<symbol id="drop" viewBox="0 0 88 112"><path d="M44 4 11.500 54A37.500 37.500 0 1 0 76.500 54Z" stroke-linejoin="round"/></symbol>
+<symbol id="B-face" viewBox="0 0 88 112"><circle cx="32" cy="68" r="5" fill="#f6f7fb"/><circle cx="56" cy="68" r="5" fill="#f6f7fb"/><path d="M35 83q9 7 18 0" fill="none" stroke="#f6f7fb" stroke-width="4" stroke-linecap="round"/></symbol>
+<symbol id="B-ada" viewBox="0 0 88 112"><use href="#drop" fill="#1b1c36"/><use href="#B-face"/><path d="M6 44q38 20 76 0-2-6-14-9Q60 14 44 14T20 35Q8 38 6 44z" fill="#d3d7e6"/><path d="M20 36q24 11 48 0" fill="none" stroke="#1b1c36" stroke-width="4"/></symbol>
+<symbol id="B-ben" viewBox="0 0 88 112"><use href="#drop" fill="#585b78"/><use href="#B-face"/><g fill="none" stroke="#f6f7fb" stroke-width="3.500"><circle cx="32" cy="68" r="11"/><circle cx="56" cy="68" r="11"/></g><path d="M44 99L26 90v18zM44 99l18-9v18z" fill="#d3d7e6" stroke="#d3d7e6" stroke-width="3" stroke-linejoin="round"/><circle cx="44" cy="99" r="4" fill="#1b1c36"/></symbol>
+<symbol id="B-host" viewBox="0 0 88 112"><use href="#drop" fill="#2747b5"/><use href="#B-face"/><path d="M16 46Q22 18 44 18t28 28z" fill="#1b1c36"/><path d="M12 45h72q4 6-3 7H14z" fill="#1b1c36"/><path d="M44 25l3 6 7 1-5 4 1 7-6-3-6 3 1-7-5-4 7-1z" fill="#f6f7fb"/></symbol>
+<symbol id="B-plug" viewBox="0 0 88 112"><use href="#drop" fill="#b80f2c"/><use href="#B-face"/></symbol>
+
+</defs>
+<rect width="720" height="580" fill="#f6f7fb"/>
+<g>
+ <use href="#B-ada" x="46" y="8" width="94" height="120"/><use href="#B-ben" x="226" y="8" width="94" height="120"/><use href="#B-host" x="406" y="8" width="94" height="120"/><use href="#B-plug" x="586" y="8" width="94" height="120"/>
+ <text class="mid" x="93" y="156">Ada</text><text class="mid" x="273" y="156">Ben</text><text class="mid" x="453" y="156">The host</text><text class="mid" x="633" y="156">A plug-in</text></g>
+<g transform="translate(0 180)">
+ <rect x="180" y="10" width="150" height="372" rx="14" fill="#e5eafb"/>
+ <use href="#B-ada" x="10" y="160" width="88" height="112"/><text class="mid" x="54" y="298">Ada</text>
+ <use href="#B-host" x="203" y="134" width="104" height="132"/><text class="mid" x="255" y="292">The host</text>
+ <path class="ai" d="M104 226h72" marker-end="url(#mi)"/><text class="m mid" x="136" y="216">book</text>
+ <g fill="#fbe8ec"><rect x="512" y="10" width="200" height="132" rx="14"/><rect x="512" y="152" width="200" height="110" rx="14"/><rect x="512" y="272" width="200" height="110" rx="14"/></g>
+ <path d="M512 22v16m0 14v20m0 14v22m0 14v8M512 164v38m0 14v34M512 284v38m0 14v34" stroke="#1b1c36" stroke-width="7"/>
+ <use href="#B-plug" x="530" y="32" width="76" height="97"/><use href="#jet" x="620" y="70" width="80" height="50" color="#b80f2c"/><text x="622" y="50">Jet skis</text>
+ <use href="#B-plug" x="534" y="166" width="66" height="84"/><use href="#crate" x="624" y="196" width="70" height="53" color="#b80f2c"/><text x="622" y="184">Inventory</text>
+ <use href="#B-plug" x="534" y="286" width="66" height="84"/><use href="#card" x="626" y="318" width="66" height="46" color="#b80f2c"/><text x="622" y="304">Visa</text>
+ <path class="aa" d="M334 45h194" marker-end="url(#ma)"/><text class="m a" x="350" y="37">1 book</text>
+ <path class="aq" d="M526 79H336" marker-end="url(#mq)"/><text class="m q" x="350" y="71">2 may I have one?</text>
+ <path class="aq" d="M526 115H336" marker-end="url(#mq)"/><text class="m q" x="350" y="107">4 who pays?</text>
+ <path class="aa" d="M334 209h194" marker-end="url(#ma)"/><text class="m a" x="350" y="200">3 take one</text>
+ <path class="aa" d="M334 329h194" marker-end="url(#ma)"/><text class="m a" x="350" y="320">5 pay 90.00</text></g>
+</svg>
