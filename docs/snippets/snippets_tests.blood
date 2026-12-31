@@ -1,0 +1,113 @@
+/// The tests of the guides.
+namespace snippets
+
+/// A plug-in that returns its input.
+const ECHO: str = r#"(module
+  (import "extism:host/env" "input_offset" (func $offset (result i64)))
+  (import "extism:host/env" "input_length" (func $length (result i64)))
+  (import "extism:host/env" "output_set" (func $output (param i64 i64)))
+  (func (export "echo") (call $output (call $offset) (call $length))))"#
+
+test "returns its input" {
+    provide { std.Log.Null, extism.Live } {
+        let plugin = extism.Plugin.open(extism.Manifest.new(std.bytes.of_str(ECHO)), [])?
+        defer extism.Plugin.close(move plugin)
+        assert plugin.call_text("echo", "hello")? == "hello"
+    }
+}
+
+test "uses one plug-in for many calls" {
+    provide { std.Log.Null, extism.Live } {
+        let p = plugin()?
+        defer extism.Plugin.close(move p)
+        assert vowels(mut p, ["Ada", "Linus", "xyz"])? == ["1", "2", "0"]
+        assert best(mut p, "audio")? == "4"
+    }
+}
+
+test "exchanges JSON" {
+    provide { std.Log.Null, extism.Live } {
+        let p = plugin()?
+        defer extism.Plugin.close(move p)
+        assert receipt(mut p, Order { item: "tea", count: 2 })? == Receipt { total: 42 }
+    }
+}
+
+test "explains the failures" {
+    provide { std.Log.Null, extism.Live } {
+        let p = extism.Plugin.open(extism.Manifest.new(std.bytes.of_str(PLUGIN)).with_timeout_ms(50), [])?
+        defer extism.Plugin.close(move p)
+        let texts: Vec<str> = []
+        for name in ["fails", "spins", "nothing"] {
+            let text = p.call_text(name, "no tea") catch { error => explain(error) }
+            texts.push(text)
+        }
+        assert texts == ["The plug-in says: no tea", "The plug-in took more than 50 ms.", "The plug-in has no function nothing."]
+    }
+}
+
+test "reads manifests" {
+    provide { std.Log.Null, extism.Live, std.sys.MemFs } {
+        std.sys.write_text("/plugin.wasm", PLUGIN)?
+        let p = extism.Plugin.open(small("/plugin.wasm")?, [])?
+        defer extism.Plugin.close(move p)
+        assert p.call_text("greeting", "")? == "Good morning"
+        std.sys.write_text("/plugin.json", r#"{"wasm": [{"path": "/plugin.wasm"}], "config": {"greeting": "Hi"}}"#)?
+        let q = open_from("/plugin.json")?
+        defer extism.Plugin.close(move q)
+        assert q.call_text("greeting", "")? == "Hi"
+    }
+}
+
+test "limits a plug-in" {
+    provide { std.Log.Null, extism.Live } {
+        let hash = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(PLUGIN)))
+        let p = extism.Plugin.open(untrusted(std.bytes.of_str(PLUGIN), hash), [])?
+        defer extism.Plugin.close(move p)
+        assert p.call_text("count_vowels", "tea")? == "2"
+    }
+}
+
+layer FixedUsers(known: i64): Users {
+    fn name_of(id: i64) -> Option<str> { if id == known { .Some("Ada") } else { .None } }
+}
+
+test "answers functions of the host" {
+    provide { std.Log.Null, extism.Live, FixedUsers(7) } {
+        let p = extism.Plugin.open(extism.Manifest.new(std.bytes.of_str(REPORT)), host_functions())?
+        defer extism.Plugin.close(move p)
+        let notes: Vec<str> = []
+        assert report(mut p, mut notes)? == "Ada" && notes == ["!"]
+    }
+}
+
+test "gives the problem of the closure to the caller" {
+    provide { std.Log.Null, extism.Live, FixedUsers(8) } {
+        let p = extism.Plugin.open(extism.Manifest.new(std.bytes.of_str(REPORT)), host_functions())?
+        defer extism.Plugin.close(move p)
+        let notes: Vec<str> = []
+        let text = report(mut p, mut notes) catch { Problem.NoUser { id } => "nobody has $id", _ => ? }
+        assert text == "nobody has 7"
+    }
+}
+
+test "uses a client of its own" {
+    let manifest = extism.Manifest.new(std.bytes.of_str(PLUGIN)).with_allowed_host("a.test")
+    provide { std.Log.Null, extism.Wasmtime, Offline } {
+        let p = extism.Plugin.open(manifest.clone(), [])?
+        defer extism.Plugin.close(move p)
+        assert p.call_text("page", "https://a.test/")? == "saved copy of https://a.test/"
+    }
+    let reply = http.StubReply.Ok { status: 200, body: std.bytes.of_str("hello") }
+    provide { std.Log.Null, extism.Wasmtime, http.Client.Stub(http.ClientStubConfig.empty().with_default_reply(reply)) } {
+        let p = extism.Plugin.open(manifest.clone(), [])?
+        defer extism.Plugin.close(move p)
+        assert page(mut p, "https://a.test/")? == "hello"
+    }
+}
+
+test "counts at the same time" {
+    provide { std.Log.Null, extism.Live, std.tasks.PoolTasks } {
+        assert count_both(std.bytes.of_str(PLUGIN), "tea", "coffee")? == ("2", "3")
+    }
+}

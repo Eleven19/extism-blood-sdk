@@ -1,0 +1,76 @@
+namespace site
+
+const SOURCE: str = r##"/// About the file.
+namespace demo
+
+/// Says hello.
+///
+/// To [[Name]].
+@derive(Copy)
+pub enum Name { Ada }
+
+pub fn hello(name: str) -> str needs { Host } fails { Refusal } {
+    "hello"
+}
+
+priv fn long<T>() -> i32
+    needs { Host }
+{
+    0
+}
+
+pub service Host {
+    /// The input,
+    /// as bytes.
+    fn input() -> Vec<u8>;
+    fn other();
+}
+
+pub layer Live = { Host.Real }
+
+pub struct Closed {
+    priv raw: u64
+}
+
+pub bundle All = { Live, Log }
+
+pub trait Reply { fn value(x: Self) -> i32 }
+
+const WAT: str = r#"(module
+  (func {
+}
+)"#
+
+const SHORT: str = "one"
+
+test "says {hello}" {
+    assert true
+}
+"##
+
+test "reads the items of a file" {
+    let items = read_items(SOURCE)
+    assert items.map({ i => i.name.clone() }) == ["Name", "hello", "long", "Host", "Live", "Closed", "All", "Reply", "WAT", "SHORT", "says {hello}"]
+    assert items[0].docs == "Says hello.\n\nTo [[Name]]."
+    assert items[0].code == "@derive(Copy)\npub enum Name { Ada }"
+    assert items[0].is_pub && !items[2].is_pub
+    assert items[8].kind == "const" && items[8].code.ends_with("}\n)\"#")
+    assert items[10].kind == "test"
+    assert file_docs(SOURCE) == "About the file."
+}
+
+test "a signature has no body" {
+    let items = read_items(SOURCE)
+    assert items[1].signature() == "pub fn hello(name: str) -> str needs { Host } fails { Refusal }"
+    assert items[2].signature() == "priv fn long<T>() -> i32\n    needs { Host }"
+    assert items[3].signature() == "pub service Host {\n    fn input() -> Vec<u8>;\n    fn other();\n}"
+    assert items[4].signature() == "pub layer Live = { Host.Real }"
+    assert items[5].signature() == "pub struct Closed { .. }"
+    assert items[6].signature() == "pub bundle All = { Live, Log }"
+    assert items[7].signature() == "pub trait Reply { fn value(x: Self) -> i32 }"
+}
+
+test "reads the members that have a comment" {
+    let items = read_items(SOURCE)
+    assert items[3].members() == [Member { code: "fn input() -> Vec<u8>", docs: "The input,\nas bytes." }]
+}

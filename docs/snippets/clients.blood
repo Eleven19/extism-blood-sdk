@@ -1,0 +1,17 @@
+/// More code of the guide `http.md`.
+namespace snippets
+
+/// Answers all requests of plug-ins from memory.
+layer Offline: extism.Http {
+    fn send(request: extism.HttpRequest) -> extism.HttpResponse fails { extism.HttpError } {
+        if request.method != "GET" { fail extism.HttpError.Failed { message: "this program is offline" } }
+        extism.HttpResponse { status: 200, body: std.bytes.of_str("saved copy of ${request.url}") }
+    }
+}
+
+/// Calls the plug-in with an `http.Client` that this program already has.
+fn page(mut plugin: extism.Plugin, url: str) -> str
+    needs { extism.Wasmtime, std.Log, http.Client } fails { extism.CallError }
+{
+    provide { extism.http.FromClient } { plugin.call_text("page", url)? }
+}

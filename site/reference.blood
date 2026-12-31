@@ -1,0 +1,65 @@
+/// The API reference, from the `///` comments of the packages.
+namespace site
+
+/// The source files of the packages: the title of each in the reference, its path, and what comes
+/// before its names after `extism.`.
+priv fn sources() -> Vec<(str, str, str)> {
+    [
+        ("Plug-ins", "core/plugin.blood", "")
+        ("Manifests", "core/manifest.blood", "")
+        ("Host functions and values", "core/values.blood", "")
+        ("Errors", "core/errors.blood", "")
+        ("HTTP requests", "core/http.blood", "")
+        ("Wasm code", "core/wasmtime.blood", "")
+        ("The package extism.http", "http/live.blood", "extism.http.")
+    ]
+}
+
+/// The reference as Markdown.
+pub fn reference(root: str) -> str needs { std.sys.Fs } fails { Broken } {
+    let names: Vec<str> = []
+    let files: Vec<(str, str, str, Vec<Item>)> = []
+    for (title, path, prefix) in sources() {
+        let source = read_text(std.path.join(root, path))?
+        let items = read_items(source).filter({ i => i.is_pub })
+        for item in items { names.push("$prefix${item.name}") }
+        files.push((title.clone(), file_docs(source), prefix.clone(), items))
+    }
+    let out = "# API reference\n\nThis page comes from the source of the two packages. Write `extism.` before each name that does not have it.\n"
+    for (title, docs, prefix, items) in files {
+        out.push("\n## $title\n\n${link_names(docs, prefix, names)}\n")
+        for item in items {
+            out.push("\n### `$prefix${item.name}`\n\n```blood\n${item.signature()}\n```\n\n${link_names(item.docs, prefix, names)}\n\n")
+            for member in item.members() {
+                let docs = member.docs.replace("\n", " ")
+                out.push("- `${member.code}`: ${link_names(docs, prefix, names)}\n")
+            }
+        }
+    }
+    out
+}
+
+/// Turns each `[[name]]` into a link to its heading. The name of a service function links to its
+/// service. `prefix` is the package of the comment, where a short name is looked up first.
+pub fn link_names(docs: str, prefix: str, names: [str]) -> str {
+    let parts = docs.split("[[")
+    let out = parts[0].clone()
+    for i in 1..parts.len() {
+        let pair = std.text.split_once(parts[i], "]]") catch { std.NotFound { .. } => {
+            out.push("[[${parts[i]}")
+            continue
+        } }
+        let owner = pair.before[0..std.text.rfind(pair.before, ".") ?? 0].clone()
+        let candidates: Vec<str> = ["$prefix${pair.before}", pair.before.clone(), owner]
+        let target = candidates.find({ t => names.any({ n => n == t }) })
+        match target {
+            .Some(name) => out.push("[`${pair.before}`](#${heading_id(name)})")
+            .None => out.push("`${pair.before}`")
+        }
+        out.push(pair.after)
+    }
+    out
+}
+
+/// The `id` that the Markdown renderer gives to the heading of `name`.
+priv fn heading_id(name: str) -> str { std.text.ascii_lower_str(name.replace(".", "")) }

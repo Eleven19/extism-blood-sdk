@@ -54,7 +54,9 @@ pub fn Plugin.call(mut p: Plugin, name: str, input: [u8]) -> Vec<u8>
 ///
 /// `host` is ordinary code: it can use services, change local variables, and fail with an error type
 /// of its own, which this function gives to its caller. It cannot call the same plug-in.
-pub fn Plugin.call_with<R: Reply + std.Storable>(mut p: Plugin, name: str, input: [u8], host: (HostCall) -> R fails E) -> Vec<u8>
+pub fn Plugin.call_with<R: Reply + std.Storable>(
+    mut p: Plugin, name: str, input: [u8], host: (HostCall) -> R fails E
+) -> Vec<u8>
     needs { Wasmtime, Http, std.Log } fails { CallError, E }
 {
     let raw = p.raw

@@ -1,0 +1,31 @@
+namespace site
+
+priv fn served() -> Map<str, File> {
+    let files = Map.new<str, File>()
+    for path in ["index.html", "404.html", "config/index.html"] {
+        files.insert(path.clone(), page_file(path, "this is $path"))
+    }
+    files
+}
+
+test "serves pages below the base path" {
+    provide { App.Files(served(), "/pdk") } {
+        let home = http.call(.Get, "/pdk/")
+        assert home.status == 200 && home.content_type == "text/html; charset=utf-8"
+        assert http.call(.Get, "/pdk/config/").status == 200
+        assert http.call(.Get, "/pdk/config").header("location") == Option.Some("/pdk/config/")
+        assert http.call(.Get, "/pdk").header("location") == Option.Some("/pdk/")
+        assert http.call(.Get, "/pdk/other/").status == 404
+        assert http.call(.Get, "/config/").status == 404
+        assert http.call(.Get, "/pdk/../package.blood").status == 404
+        assert http.call(.Post, "/pdk/").status == 405
+    }
+}
+
+test "serves a site without a base path" {
+    provide { App.Files(served(), "") } {
+        assert http.call(.Get, "/").status == 200
+        assert http.call(.Get, "/config/").status == 200
+        assert http.call(.Get, "/other").status == 404
+    }
+}

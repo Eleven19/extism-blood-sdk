@@ -1,0 +1,11 @@
+/// The program of the guide `logging.md`.
+namespace programs.logs
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    let config = log.Stderr.Config { min_level: .Debug }
+    provide { std.sys.Host, std.Log.Null, log.Stderr(config), extism.Live } {
+        let plugin = extism.Plugin.open(extism.Manifest.file("greet.wasm")?, [])?
+        defer extism.Plugin.close(move plugin)
+        let _ = plugin.call_text("greet", "{\"name\":\"Ada\"}")?
+    }
+}

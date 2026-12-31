@@ -1,0 +1,183 @@
+/// Markdown to HTML, with the additions of this site.
+namespace site
+
+/// Why the site cannot be made.
+@derive(Eq, Show)
+pub struct Broken {
+    pub page: str
+    pub problem: str
+}
+
+/// A heading of a page, for its table of contents.
+@derive(Eq, Show)
+pub struct Heading {
+    pub level: u64
+    pub id: str
+    /// The heading as HTML.
+    pub text: str
+}
+
+/// A page body as HTML.
+pub struct Body {
+    pub html: str
+    pub headings: Vec<Heading>
+}
+
+pub const REPOSITORY: str = "https://github.com/Eleven19/extism-blood-sdk"
+
+/// Puts code from the repository into the code blocks that name a file.
+///
+/// A block that starts with ` ```blood examples/greet/greet.blood#run,greeting ` gets these items of
+/// the file, in this order. Without `#`, it gets the whole file.
+pub fn include_code(markdown: str, page: str, root: str) -> str
+    needs { std.sys.Fs } fails { Broken }
+{
+    let out: Vec<str> = []
+    for line in markdown.lines() {
+        out.push(line.clone())
+        if !line.starts_with("```") { continue }
+        let info = std.text.split_once(line, " ") catch { std.NotFound { .. } => continue }
+        out.push("//@ ${info.after}")
+        out.push(code_of(info.after, page, root)?)
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn code_of(target: str, page: str, root: str) -> str
+    needs { std.sys.Fs } fails { Broken }
+{
+    let parts = target.split("#")
+    let source = std.sys.Fs.read_text(std.path.join(root, parts[0])) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => {
+            fail Broken { page: page.clone(), problem: "cannot read ${parts[0]}" }
+        }
+    }
+    if parts.len() == 1 { return source.trim() }
+    let items = read_items(source)
+    let picked: Vec<str> = []
+    for name in parts[1].split(",") {
+        let item = items.find({ i => i.name == name }) ?? {
+            fail Broken { page: page.clone(), problem: "no item $name in ${parts[0]}" }
+        }
+        picked.push(item.with_docs())
+    }
+    std.text.join(picked, "\n\n")
+}
+
+/// The code of the item, with its `///` text.
+pub fn Item.with_docs(item: Item) -> str {
+    let lines: Vec<str> = []
+    if !item.docs.is_empty() {
+        for line in item.docs.split("\n") { lines.push("/// $line".trim()) }
+    }
+    lines.push(item.code.clone())
+    std.text.join(lines, "\n")
+}
+
+/// Renders the Markdown of a page. `base` is the path of the site on its server, such as
+/// `/extism-blood-sdk`, or nothing.
+pub fn render(markdown: str, base: str) -> Body {
+    let text = md.to_html(markdown)
+    text = replace_between(text, "<pre><code", "</code></pre>", { block => code_block(block) })
+    text = replace_between(text, "<table>", "</table>", { rows =>
+        "<div class=\"table\"><table>$rows</table></div>"
+    })
+    text = replace_between(text, "href=\"", "\"", { href => "href=\"${resolve(href, base)}\"" })
+    let headings: Vec<Heading> = []
+    for level in 2..4u64 {
+        text = replace_between(text, "<h$level id=\"", "</h$level>", { inner =>
+            let parts = std.text.split_once(inner, "\">") catch { std.NotFound { .. } => return inner.clone() }
+            "<h$level id=\"${parts.before}\"><a class=\"anchor\" href=\"#${parts.before}\">${parts.after}</a></h$level>"
+        })
+    }
+    let rest: u64 = 0
+    while true {
+        let at = text.find_from("\"><a class=\"anchor\" href=\"#", rest) ?? break
+        let id_at = at + 27
+        let id_end = text.find_from("\">", id_at) ?? break
+        let end = text.find_from("</a></h", id_end) ?? break
+        let level: u64 = if text.byte(end + 7) == '2' { 2 } else { 3 }
+        headings.push(Heading { level, id: text[id_at..id_end].clone(), text: text[id_end + 2..end].clone() })
+        rest = end
+    }
+    Body { html: text, headings }
+}
+
+/// The address of a link. Pages link to each other as Markdown files: `config.md#read-the-config`.
+/// Any other link stays as it is, and [[check_links]] refuses it if it goes nowhere.
+priv fn resolve(href: str, base: str) -> str {
+    if href.starts_with("#") || href.contains("://") { return href.clone() }
+    let parts = href.split("#")
+    let slug = std.text.strip_suffix(parts[0], ".md") catch { std.NotFound { .. } => return href.clone() }
+    let anchor = if parts.len() > 1 { "#${parts[1]}" } else { "" }
+    "$base/$slug/$anchor"
+}
+
+/// One code block. `block` is what follows `<pre><code`.
+priv fn code_block(block: str) -> str {
+    let parts = std.text.split_once(block, ">") catch { std.NotFound { .. } => return block.clone() }
+    let quoted = parts.before.split("\"")
+    let class = if quoted.len() > 1 { quoted[1].clone() } else { "" }
+    let language = std.text.strip_prefix(class, "language-") ?? ""
+    let code = html.decode_entities(parts.after)
+    let caption = ""
+    let source = code.clone()
+    if code.starts_with("//@ ") {
+        let head = std.text.split_once(code, "\n") catch { std.NotFound { .. } => return block.clone() }
+        let target = std.text.strip_prefix(head.before, "//@ ") ?? ""
+        let path = target.split("#").get(0) ?? ""
+        let link = "$REPOSITORY/blob/main/$path"
+        caption = html"<figcaption><a href=\"$link\">$path</a></figcaption>".into_str()
+        source = head.after.clone()
+    }
+    "<figure class=\"code\">$caption<pre tabindex=\"0\"><code>${highlight(source, language)}</code></pre></figure>"
+}
+
+/// The code as HTML, with a `span` for each token that has a color.
+pub fn highlight(code: str, language: str) -> str {
+    let lexer = syntax.start(language)
+    let out = ""
+    let first = true
+    for line in code.lines() {
+        if !first { out.push("\n") }
+        first = false
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, line, mut spans)
+        for span in spans {
+            let text = html.escape_text(line[span.start..span.end].clone())
+            let class = tone_class(span.tone)
+            if class.is_empty() { out.push(text) } else { out.push("<span class=\"$class\">$text</span>") }
+        }
+    }
+    out
+}
+
+priv fn tone_class(tone: syntax.Tone) -> str {
+    match tone {
+        .Keyword => "k"
+        .StringLit => "s"
+        .Comment => "c"
+        .Number | .Constant => "n"
+        .Type => "t"
+        .Function => "f"
+        .Plain | .Space | .Property | .Parameter | .Variable => ""
+        .Operator | .Punctuation | .Addition | .Deletion | .Info => ""
+    }
+}
+
+/// Replaces each part of `text` from `open` to `close`, with both. `body` gets what is between them.
+priv fn replace_between(text: str, open: str, close: str, body: str -> str fails E) -> str fails E {
+    let out = ""
+    let from: u64 = 0
+    while true {
+        let start = text.find_from(open, from) ?? break
+        let inner = start + open.len()
+        let end = text.find_from(close, inner) ?? break
+        out.push(text[from..start])
+        let part = text[inner..end].clone()
+        out.push(body(part)?)
+        from = end + close.len()
+    }
+    out.push(text[from..text.len()])
+    out
+}

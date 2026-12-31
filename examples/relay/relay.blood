@@ -6,7 +6,10 @@ fn relayed(module: str, text: str, url: str) -> str
     needs { std.sys.Fs, std.Log, extism.Wasmtime, extism.Http }
     fails { std.sys.IoError, extism.LoadError, extism.CallError }
 {
-    let manifest = extism.Manifest.file(module)?.with_config("url", url).with_allowed_host("127.0.0.1").with_timeout_ms(10_000)
+    let manifest = extism.Manifest.file(module)?
+        .with_config("url", url)
+        .with_allowed_host("127.0.0.1")
+        .with_timeout_ms(10_000)
     let plugin = extism.Plugin.open(move manifest, [])?
     defer extism.Plugin.close(move plugin)
     plugin.call_text("relay", text)?

@@ -1,0 +1,26 @@
+namespace site
+
+test "links the names in a comment" {
+    let names = ["Host", "run_text", "Http.get"]
+    assert link_names("See [[run_text]], [[Host.input]] and [[Http.get]].", "", names)
+        == "See [`run_text`](#run_text), [`Host.input`](#host) and [`Http.get`](#httpget)."
+    assert link_names("No [[Name]].", "", names) == "No `Name`."
+    assert link_names("[[Live]], [[Host]]", "a.b.", ["Live", "Host", "a.b.Live"]) == "[`Live`](#ablive), [`Host`](#host)"
+}
+
+test "has the public items of both packages" {
+    provide { std.sys.Host } {
+        let text = reference("..")?
+        for name in ["Live", "Plugin.open", "Manifest.with_max_pages", "Value", "Reply", "host_allowed", "extism.http.Live", "extism.http.FromClient"] {
+            assert text.contains("\n### `$name`\n")
+        }
+        assert !text.contains("priv ")
+    }
+}
+
+test "gives each heading of the reference its own address" {
+    provide { std.sys.Host } {
+        let ids = Set.new<str>()
+        for heading in render(reference("..")?, "").headings { assert ids.insert(heading.id.clone()) }
+    }
+}

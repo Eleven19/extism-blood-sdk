@@ -1,0 +1,20 @@
+/// The program of the guide `calls.md` that prints its failures: `report MODULE FUNCTION INPUT`.
+namespace programs.report
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let args = std.os.args()
+        let manifest = extism.Manifest.file(args[0])?
+        let plugin = extism.Plugin.open(move manifest, []) catch { error => {
+            std.sys.Stdio.eprintln("The plug-in does not load: $error")
+            return 1
+        } }
+        defer extism.Plugin.close(move plugin)
+        let output = plugin.call_text(args[1], args[2]) catch { error => {
+            std.sys.Stdio.eprintln("The call failed: $error")
+            return 1
+        } }
+        std.sys.Stdio.write_out("$output\n")?
+        0
+    }
+}

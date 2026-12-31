@@ -1,0 +1,36 @@
+/// The server of the site.
+namespace site
+
+/// Answers each request with a file of the site, as a static file host does.
+pub layer App.Files(files: Map<str, File>, base: str): http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/*path", 1)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        let address = std.text.from_utf8_lossy(req.path())
+        let path = std.text.strip_prefix(address, "$base/") ?? {
+            return if address == base { moved("$base/") } else { missing(files) }
+        }
+        if path.is_empty() || path.ends_with("/") { path.push("index.html") }
+        match files.get_view(path) {
+            .Some(file) => http.Response.bytes(200, file.bytes.clone()).with_content_type(file.media_type)
+            .None => if files.contains("$path/index.html") {
+                moved("$address/")
+            } else {
+                missing(files)
+            }
+        }
+    }
+}
+
+priv fn moved(to: str) -> http.Response { http.Response.empty(301).with_header("location", to) }
+
+priv fn missing(files: Map<str, File>) -> http.Response {
+    match files.get_view("404.html") {
+        .Some(file) => http.Response.bytes(404, file.bytes.clone()).with_content_type(file.media_type)
+        .None => http.Response.status(404)
+    }
+}

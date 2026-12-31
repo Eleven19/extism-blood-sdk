@@ -1,0 +1,36 @@
+/// The code of the guide `host-functions.md`.
+namespace snippets
+
+/// What the program knows about its users.
+service Users { fn name_of(id: i64) -> Option<str>; }
+
+@derive(Copy, Eq, Show)
+enum Problem { NoUser { id: i64 } }
+
+/// The functions that the plug-in can import from `extism:host/user`.
+fn host_functions() -> Vec<extism.HostFn> {
+    [
+        extism.HostFn { name: "user_name", params: [.I64], result: .Some(.Block) }
+        extism.HostFn { name: "note", params: [.Block], result: .None }
+    ]
+}
+
+/// Runs the plug-in and collects its notes. The closure answers both functions.
+fn report(mut plugin: extism.Plugin, mut notes: Vec<str>) -> str
+    needs { extism.Wasmtime, extism.Http, std.Log, Users } fails { extism.CallError, Problem }
+{
+    let output = plugin.call_with("report", [], { call =>
+        match call.name {
+            "user_name" => {
+                let id: i64 = if call.args[0] is .I64 { v } { v } else { 0 }
+                let name = Users.name_of(id) ?? fail Problem.NoUser { id }
+                extism.Reply.value(name)
+            }
+            _ => {
+                notes.push(call.text()?)
+                extism.Value.None
+            }
+        }
+    })?
+    std.text.from_utf8_lossy(output)
+}

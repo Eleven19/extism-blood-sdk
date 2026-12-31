@@ -1,0 +1,71 @@
+# Calls and failures
+
+A plug-in exports functions. Each takes bytes and returns bytes.
+
+## Call a function
+
+| Function | Input | Output |
+| --- | --- | --- |
+| [`call`](reference.md#plugincall) | Bytes | Bytes |
+| [`call_text`](reference.md#plugincall_text) | Text | Text |
+| [`call_json`](reference.md#plugincall_json) | A type that derives `std.Json` | A type that derives `std.Json` |
+| [`call_with`](reference.md#plugincall_with) | Bytes | Bytes, and you answer [host functions](host-functions.md) |
+
+Open a plug-in one time and call it many times. To open it takes some milliseconds, because Wasmtime compiles the module. A
+call only runs it:
+
+```blood docs/snippets/calls.blood#vowels
+```
+
+A plug-in can keep data from one call to the next. [Config and variables](manifest.md#variables) tells you more.
+
+## Use JSON
+
+```blood docs/snippets/calls.blood#Order,Receipt,receipt
+```
+
+If the output does not fit the type, the call fails with `BadOutput`.
+
+## Ask if a function is there
+
+```blood docs/snippets/calls.blood#best
+```
+
+## Handle a failure
+
+Each call can fail with a [`CallError`](reference.md#callerror):
+
+```blood docs/snippets/calls.blood#explain
+```
+
+These are all of its cases:
+
+| Error | What occurred |
+| --- | --- |
+| `Plugin` | The plug-in reported an error, or returned a code that is not 0 |
+| `Trap` | The plug-in did something that Wasm does not permit, or used all of its memory or stack |
+| `Timeout` | The call took more time than the manifest allows |
+| `NoFunction` | The plug-in does not export the function |
+| `BadSignature` | The function takes parameters, or its result is not one `i32` |
+| `BadReply` | Your answer to a host function has the wrong type, or you did not use `call_with` |
+| `VarsFull` | The variables would be larger than the manifest allows |
+| `HttpNotAllowed` | The manifest does not allow the host of an HTTP request |
+| `Http` | The program has no HTTP client, or the request got no answer |
+| `BadOutput` | The output is not the text or JSON that you asked for |
+
+## Print a failure
+
+If `main` fails, Blood prints the type of the error, and no more. Each error has a text form, so a program for people prints it:
+
+```blood docs/programs/report.blood#main
+```
+
+For a function that is not there, this prints `The call failed: CallError.NoFunction { name: count }`.
+
+## After a failure
+
+You can always call the plug-in again. What it still knows depends on the error:
+
+- After `Plugin`, `NoFunction`, `BadSignature` and `BadOutput`, the plug-in came to its normal end. It keeps its memory.
+- After all others, it stopped in the middle of its work, and its memory can be damaged. The next call starts a new
+  instance. The config and the variables stay.

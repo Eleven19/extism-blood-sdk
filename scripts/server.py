@@ -4,6 +4,7 @@ POST /echo returns the request body, with the content type of the request. Other
 With the arguments CERTIFICATE KEY it uses TLS.
 """
 import faulthandler
+import socketserver
 import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -26,7 +27,14 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-server = HTTPServer(("127.0.0.1", 0), Handler)
+class Server(HTTPServer):
+    def server_bind(self):
+        # HTTPServer also looks up the name of the address, which takes more than 10 s on some computers.
+        socketserver.TCPServer.server_bind(self)
+        self.server_port = self.server_address[1]
+
+
+server = Server(("127.0.0.1", 0), Handler)
 if len(sys.argv) == 3:
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(sys.argv[1], sys.argv[2])

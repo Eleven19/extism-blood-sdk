@@ -1,0 +1,154 @@
+/// The top-level items of a Blood source file.
+///
+/// The site shows code from the files that the tests compile, and its API reference comes from
+/// their `///` comments. This reader needs the layout that all files of this repository have: an
+/// item starts at the left margin, and one of more than one line ends with a `}` there. A constant
+/// is one line, or a raw string that ends at the first `"#`.
+namespace site
+
+/// One top-level item, such as a function or a test.
+@derive(Eq, Show)
+pub struct Item {
+    /// The keyword, such as `fn`, `struct`, `layer`, `const` or `test`.
+    pub kind: str
+    pub name: str
+    pub is_pub: bool
+    /// The `///` text, without the slashes.
+    pub docs: str
+    /// The code, with attributes, and without the `///` text above it.
+    pub code: str
+}
+
+/// The items of `source`, in order.
+pub fn read_items(source: str) -> Vec<Item> {
+    let items: Vec<Item> = []
+    let docs: Vec<str> = []
+    let code: Vec<str> = []
+    let open = false
+    for line in source.lines() {
+        if open {
+            code.push(line.clone())
+            if ends(line, code[0]) { open = false }
+        } else if line.starts_with("///") {
+            docs.push(std.text.strip_prefix(line, "/// ") ?? "")
+            continue
+        } else if line.starts_with("@") {
+            code.push(line.clone())
+            continue
+        } else if is_start(line) {
+            code.push(line.clone())
+            open = if keyword(line) == "const" { line.contains("r#\"") && !line.ends_with("\"#") } else { !line.ends_with("}") }
+        } else {
+            docs.clear()
+            code.clear()
+        }
+        if !open && !code.is_empty() {
+            items.push(item_of(code, std.text.join(docs, "\n")))
+            docs.clear()
+            code.clear()
+        }
+    }
+    items
+}
+
+/// The text of the `///` lines before the `namespace` line.
+pub fn file_docs(source: str) -> str {
+    let docs: Vec<str> = []
+    for line in source.lines() {
+        if !line.starts_with("///") { break }
+        docs.push(std.text.strip_prefix(line, "/// ") ?? "")
+    }
+    std.text.join(docs, "\n")
+}
+
+/// A field of a struct, or a function of a service.
+@derive(Eq, Show)
+pub struct Member {
+    pub code: str
+    pub docs: str
+}
+
+/// The members that have `///` text.
+pub fn Item.members(item: Item) -> Vec<Member> {
+    let members: Vec<Member> = []
+    let docs: Vec<str> = []
+    for line in item.code.lines() {
+        let text = line.trim()
+        if text.starts_with("///") {
+            docs.push(std.text.strip_prefix(text, "/// ") ?? "")
+        } else if !docs.is_empty() {
+            let code = std.text.strip_suffix(text, ";") ?? text.clone()
+            members.push(Member { code, docs: std.text.join(docs, "\n") })
+            docs.clear()
+        }
+    }
+    members
+}
+
+/// The part of the item that a caller must know, without `///` text and without private lines. That
+/// is all of a type or a service, and the lines before the body of a function or a layer.
+pub fn Item.signature(item: Item) -> str {
+    if item.kind != "fn" && item.kind != "layer" {
+        return std.text.join(item.code.lines().filter({ l => !l.trim().starts_with("///") && !l.trim().starts_with("priv ") }), "\n").replace("{\n}", "{ .. }")
+    }
+    let from: u64 = 0
+    while true {
+        let at = item.code.find_from("{", from) ?? return item.code.clone()
+        let before = item.code[0..at].trim()
+        if before.ends_with("needs") || before.ends_with("fails") {
+            from = item.code.find_from("}", at) ?? return item.code.clone()
+        } else if before.ends_with("=") {
+            return item.code.clone()
+        } else {
+            return before
+        }
+    }
+    item.code.clone()
+}
+
+/// Whether `line` is the last one of the item that starts with `first`.
+priv fn ends(line: str, first: str) -> bool {
+    if keyword(first) == "const" { line.ends_with("\"#") } else { line.starts_with("}") }
+}
+
+priv fn is_start(line: str) -> bool {
+    match keyword(line) {
+        "fn" | "struct" | "enum" | "service" | "layer" | "bundle" | "trait" | "const" | "test" | "impl" => true
+        _ => false
+    }
+}
+
+/// The first word that is not a modifier.
+priv fn keyword(line: str) -> str {
+    for word in line.split(" ") {
+        match word {
+            "pub" | "priv" | "extern" | "shareable" | "linear" => continue
+            _ => return word.clone()
+        }
+    }
+    ""
+}
+
+priv fn item_of(code: Vec<str>, move docs: str) -> Item {
+    let head = ""
+    for line in code { if is_start(line) { head = line.clone(); break } }
+    let kind = keyword(head)
+    let start = (head.find("$kind ") ?? 0) + kind.len() + 1
+    let rest = head[start..head.len()].clone()
+    let name = word_of(rest)
+    if kind == "test" { name = rest.split("\"").get(1) ?? "" }
+    if kind == "impl" { name = (std.text.split_once(rest, " {") catch { std.NotFound { .. } => std.text.Pair { before: rest.clone(), after: "" } }).before.clone() }
+    Item { kind, name: name.clone(), is_pub: head.starts_with("pub "), docs, code: std.text.join(code, "\n") }
+}
+
+/// The name at the start of `text`, such as `Http.Fake`.
+priv fn word_of(text: str) -> str {
+    let end: u64 = 0
+    while end < text.len() && is_name_byte(text.byte(end)) { end = end + 1 }
+    text[0..end].clone()
+}
+
+/// Whether `b` can be in a dotted Blood name.
+pub fn is_name_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '.'
+}

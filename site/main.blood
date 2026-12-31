@@ -1,0 +1,58 @@
+/// The program that serves the site, or writes it as static files.
+namespace site
+
+/// Serves the documentation of extism-blood-sdk, or writes it to a directory.
+@derive(cli.Command)
+priv struct Options {
+    @cli.Command(value_name: "DIR", complete: "dirs", help: "Write the site to DIR and stop, instead of serving it")
+    priv out: Option<str>
+    @cli.Command(value_name: "PATH", help: "The path of the site on its server, such as /extism-blood-sdk", default: "")
+    priv base: str
+    @cli.Command(value_name: "PORT", help: "The port to listen on", default: "8080")
+    priv port: u16
+    @cli.Command(value_name: "DIR", complete: "dirs", help: "The root of the repository", default: "..")
+    priv root: str
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let options = cli.parse<Options>(std.os.args())?
+            let files = site_files(options.root, options.base)?
+            check_links(files, options.base)?
+            match options.out {
+                .Some(dir) => write(files, dir)?
+                .None => serve(move files, options.base, options.port)?
+            }
+            0
+        } catch {
+            Broken { page, problem } => { std.sys.Stdio.eprintln("site: $page: $problem"); 1 }
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("site: $path: $kind"); 1 }
+            usage => cli.report(usage)
+        }
+    }
+}
+
+priv fn write(files: [File], dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    for file in files {
+        let path = std.path.join(dir, file.path)
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? dir)?
+        std.sys.Fs.write(path, file.bytes)?
+    }
+    std.sys.Stdio.eprintln("wrote ${files.len()} files to $dir")
+}
+
+priv fn serve(move files: Vec<File>, base: str, port: u16)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let by_path = Map.new<str, File>()
+    for file in move files { by_path.insert(file.path.clone(), move file) }
+    std.sys.Stdio.eprintln("http://localhost:$port$base/")
+    provide { App.Files(by_path, base) } {
+        http.serve(port) catch {
+            std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
+            conflict => std.sys.Stdio.eprintln("site: $conflict")
+        }
+    }
+}

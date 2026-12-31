@@ -1,0 +1,47 @@
+# Install
+
+The SDK works on Linux x86-64 and on macOS with an Apple chip. Each version is for one version of Blood, now 0.0.28.
+
+## Install LLVM
+
+Blood needs `clang`. This project tests with the one from LLVM 22.
+
+On macOS, with Homebrew:
+
+```sh
+brew install llvm@22
+export BLOOD_CC="$(brew --prefix llvm@22)/bin/clang"
+```
+
+On Ubuntu 26.04:
+
+```sh
+sudo apt install clang-22
+export BLOOD_CC=/usr/bin/clang-22
+```
+
+To write plug-ins in Blood you also need `wasm-ld`. See the
+[guide of the PDK](https://eleven19.github.io/extism-blood-pdk/build/).
+
+## Add the package
+
+```sh
+blood pkg add github:Eleven19/extism-blood-sdk@v{version} --path core --name extism --allow-ffi
+```
+
+The repository has two packages, so `--path` selects the folder:
+
+| Folder | Package | Use |
+| --- | --- | --- |
+| `core` | `extism` | Load plug-ins and call them |
+| `http` | `extism.http` | Let plug-ins send HTTP requests, with [one more command](http.md#turn-it-on) |
+
+## What it downloads
+
+The first build gets Wasmtime 48.0.12 from the releases of this project, 12 to 14 MB. Blood checks its SHA-256. The files
+are those of the official release, in a format that Blood can read. The script
+[`repack_wasmtime.sh`](https://github.com/Eleven19/extism-blood-sdk/blob/main/scripts/repack_wasmtime.sh) makes them, and
+you can run it to get the same bytes.
+
+Wasmtime becomes a part of your program. Nobody has to install it. A program with the SDK is about 12 MB when you remove its
+symbols with `strip`.

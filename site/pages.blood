@@ -1,0 +1,165 @@
+/// The pages of the site, and the files that they make.
+namespace site
+
+/// One page. Its text is in `docs/SLUG.md`, or a function below makes it.
+@derive(Eq, Show)
+pub struct Page {
+    pub slug: str
+    /// The short title, for the navigation.
+    pub title: str
+    pub summary: str
+}
+
+/// A group of pages in the navigation.
+pub struct Section {
+    pub title: str
+    pub pages: Vec<Page>
+}
+
+/// One file of the finished site. `path` starts after the base path, such as `limits/index.html`.
+pub struct File {
+    pub path: str
+    pub media_type: str
+    pub bytes: Vec<u8>
+}
+
+/// All pages but the home page, in reading order.
+pub fn sections() -> Vec<Section> {
+    [
+        Section { title: "Start here", pages: [
+            Page { slug: "start", title: "Start a host", summary: "Load a plug-in, call it, and print what it returns." }
+            Page { slug: "blood", title: "The Blood you need", summary: "Services, failures and linear values, for people who know Extism but not Blood." }
+            Page { slug: "install", title: "Install", summary: "The compiler, the packages, and what the first build downloads." }
+            Page { slug: "test", title: "Test a host", summary: "Run real plug-ins in a test, without network and without files." }
+        ] }
+        Section { title: "Guides", pages: [
+            Page { slug: "calls", title: "Calls and failures", summary: "Send text, JSON or bytes, and handle each way to fail." }
+            Page { slug: "manifest", title: "Manifest, config and variables", summary: "Say what to load, and give settings to the plug-in." }
+            Page { slug: "host-functions", title: "Host functions", summary: "Answer a plug-in with a closure of your program." }
+            Page { slug: "logging", title: "Logging", summary: "See what the plug-in writes to the log." }
+            Page { slug: "http", title: "HTTP", summary: "Let a plug-in send requests to the servers that you allow." }
+            Page { slug: "limits", title: "Limits", summary: "Limit the time and the memory of a plug-in that you do not trust." }
+            Page { slug: "tasks", title: "Plug-ins and tasks", summary: "Run many calls at the same time." }
+        ] }
+        Section { title: "Look it up", pages: [
+            Page { slug: "reference", title: "API reference", summary: "Every public function, type, service and layer." }
+            Page { slug: "examples", title: "Examples", summary: "Three complete hosts." }
+            Page { slug: "how-it-works", title: "How it works", summary: "Wasmtime, the C file, and the thread of each plug-in." }
+            Page { slug: "differences", title: "Differences from the Rust SDK", summary: "What is not here, and what does something else." }
+            Page { slug: "troubleshooting", title: "Troubleshooting", summary: "What an error message means, and what to do." }
+            Page { slug: "changelog", title: "Changelog", summary: "What changed in each version." }
+        ] }
+    ]
+}
+
+/// The files of `static/`, and the media type of each.
+priv fn static_files() -> Vec<(str, str)> {
+    [
+        ("style.css", "text/css; charset=utf-8")
+        ("copy.js", "text/javascript; charset=utf-8")
+        ("icon.svg", "image/svg+xml")
+        ("next.woff2", "font/woff2")
+        ("next-italic.woff2", "font/woff2")
+        ("mono.woff2", "font/woff2")
+        ("OFL.txt", "text/plain; charset=utf-8")
+    ]
+}
+
+/// Makes all files of the site from the repository at `root`.
+///
+/// `base` is the path of the site on its server, such as `/extism-blood-sdk`, or nothing.
+pub fn site_files(root: str, base: str) -> Vec<File> needs { std.sys.Fs } fails { Broken } {
+    let files: Vec<File> = []
+    files.push(html_file("index.html", home_page(root, base)?))
+    files.push(html_file("404.html", missing_page(base)))
+    let version = package_version(root)?
+    let pages: Vec<Page> = []
+    for section in sections() { for page in section.pages { pages.push(page.clone()) } }
+    for i in 0..pages.len() {
+        let page = pages[i].clone()
+        let text = page_text(page.slug, root)?.replace("{version}", version)
+        let body = render(include_code(text, page.slug, root)?, base)
+        let before: Option<Page> = if i > 0 { Option.Some(pages[i - 1].clone()) } else { .None }
+        let after: Option<Page> = if i + 1 < pages.len() { Option.Some(pages[i + 1].clone()) } else { .None }
+        files.push(html_file("${page.slug}/index.html", guide_page(page, body, before, after, base)))
+    }
+    for (name, media_type) in static_files() {
+        let bytes = read(std.path.join(root, "site/static/$name"))?
+        files.push(File { path: name.clone(), media_type: media_type.clone(), bytes })
+    }
+    files
+}
+
+priv fn html_file(path: str, move page: html.Html) -> File {
+    File { path: path.clone(), media_type: "text/html; charset=utf-8", bytes: std.bytes.of_str(page.into_str()) }
+}
+
+priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Broken } {
+    std.sys.Fs.read(path) catch { std.sys.IoError { .. } => {
+        fail Broken { page: path.clone(), problem: "cannot read the file" }
+    } }
+}
+
+priv fn read_text(path: str) -> str needs { std.sys.Fs } fails { Broken } {
+    let bytes = read(path)?
+    std.text.from_utf8(bytes) catch { std.Malformed { .. } => {
+        fail Broken { page: path.clone(), problem: "the file is not UTF-8" }
+    } }
+}
+
+/// The version in the `package.blood` of the package. A guide writes it as `{version}`.
+priv fn package_version(root: str) -> str needs { std.sys.Fs } fails { Broken } {
+    for line in read_text(std.path.join(root, "core/package.blood"))?.lines() {
+        let field = std.text.split_once(line, "version: \"") catch { std.NotFound { .. } => continue }
+        return std.text.strip_suffix(field.after, "\"") ?? continue
+    }
+    fail Broken { page: "core/package.blood", problem: "there is no version" }
+}
+
+/// The Markdown of a page.
+priv fn page_text(slug: str, root: str) -> str needs { std.sys.Fs } fails { Broken } {
+    match slug {
+        "reference" => reference(root)?
+        "changelog" => read_text(std.path.join(root, "CHANGELOG.md"))?
+        _ => read_text(std.path.join(root, "docs/$slug.md"))?
+    }
+}
+
+/// Refuses a link from one page of the site to a page, a file or a heading that is not there.
+pub fn check_links(files: [File], base: str) fails { Broken } {
+    let texts = Map.new<str, str>()
+    for file in files {
+        if file.path.ends_with(".html") {
+            texts.insert(file.path.clone(), std.text.from_utf8_lossy(file.bytes))
+        } else {
+            texts.insert(file.path.clone(), "")
+        }
+    }
+    for file in files {
+        if !file.path.ends_with(".html") { continue }
+        let text = texts.get(file.path) ?? ""
+        for attribute in [" href=\"", " src=\""] {
+            let from: u64 = 0
+            while true {
+                let at = text.find_from(attribute, from) ?? break
+                let start = at + attribute.len()
+                let end = text.find_from("\"", start) ?? break
+                let href = text[start..end].clone()
+                from = end
+                if href.contains("://") || goes_somewhere(href, file.path, base, texts) { continue }
+                fail Broken { page: file.path.clone(), problem: "the link $href goes nowhere" }
+            }
+        }
+    }
+}
+
+priv fn goes_somewhere(href: str, page: str, base: str, texts: Map<str, str>) -> bool {
+    let parts = href.split("#")
+    let path = page.clone()
+    if !parts[0].is_empty() {
+        path = std.text.strip_prefix(parts[0], "$base/") ?? return false
+        if path.is_empty() || path.ends_with("/") { path.push("index.html") }
+    }
+    let text = texts.get(path) ?? return false
+    parts.len() == 1 || text.contains(" id=\"${parts[1]}\"")
+}

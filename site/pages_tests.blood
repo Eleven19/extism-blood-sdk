@@ -1,0 +1,55 @@
+namespace site
+
+priv fn page_file(path: str, text: str) -> File {
+    File { path: path.clone(), media_type: "text/html; charset=utf-8", bytes: std.bytes.of_str(text) }
+}
+
+priv fn problem(text: str) -> Option<str> {
+    let files = [page_file("index.html", text), page_file("config/index.html", "<h2 id=\"read\">Read</h2>")]
+    match try check_links(files, "/pdk") {
+        .Ok(_) => .None
+        .Err(broken) => .Some(broken.problem.clone())
+    }
+}
+
+test "accepts links that go somewhere" {
+    assert problem("<a href=\"/pdk/\">a</a> <a href=\"/pdk/config/\">b</a> <a href=\"/pdk/config/#read\">c</a>") == Option.None
+    assert problem("<p id=\"top\"></p> <a href=\"#top\">a</a> <a href=\"https://a.test/x\">b</a>") == Option.None
+}
+
+test "refuses links that go nowhere" {
+    assert problem("<a href=\"/pdk/vars/\">a</a>") == Option.Some("the link /pdk/vars/ goes nowhere")
+    assert problem("<a href=\"/pdk/config/#write\">a</a>") == Option.Some("the link /pdk/config/#write goes nowhere")
+    assert problem("<a href=\"/config/\">a</a>") == Option.Some("the link /config/ goes nowhere")
+    assert problem("<a href=\"config\">a</a>") == Option.Some("the link config goes nowhere")
+    assert problem("<a href=\"#top\">a</a>") == Option.Some("the link #top goes nowhere")
+}
+
+test "each page has its own address" {
+    let slugs = Set.new<str>()
+    for section in sections() { for page in section.pages { assert slugs.insert(page.slug.clone()) } }
+}
+
+test "has the pages of this project" {
+    let slugs: Vec<str> = []
+    for section in sections() { for page in section.pages { slugs.push(page.slug.clone()) } }
+    assert slugs == [
+        "start", "blood", "install", "test"
+        "calls", "manifest", "host-functions", "logging", "http", "limits", "tasks"
+        "reference", "examples", "how-it-works", "differences", "troubleshooting", "changelog"
+    ]
+}
+
+test "makes the complete site, and each link goes somewhere" {
+    provide { std.sys.Host } {
+        let files = site_files("..", "/extism-blood-sdk")?
+        check_links(files, "/extism-blood-sdk")?
+        assert files.any({ f => f.path == "index.html" }) && files.any({ f => f.path == "copy.js" })
+        for file in files {
+            if file.path.ends_with(".html") {
+                let text = std.text.from_utf8_lossy(file.bytes)
+                assert !text.contains("{version}") && !text.contains("extism-blood-pdk\"")
+            }
+        }
+    }
+}

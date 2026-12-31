@@ -1,0 +1,9 @@
+/// The complete programs of the guides, so that the compiler checks them.
+Package {
+    name: "programs"
+    deps: [
+        Dep { name: "extism", caps: [], allow_ffi: true }
+        Dep { name: "extism.http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
+    ]
+}

@@ -8,14 +8,16 @@ layer Capitals: Voice {
     fn shout(text: str) -> str { std.text.upper(text) }
 }
 
-/// Calls the plug-in in the file `module`. The closure uses a service of the program.
+/// Calls the plug-in in the file `module`. The closure uses a service.
 fn louder(module: str, text: str) -> str
     needs { std.sys.Fs, std.Log, extism.Wasmtime, extism.Http, Voice }
     fails { std.sys.IoError, extism.LoadError, extism.CallError }
 {
-    let plugin = extism.Plugin.open(extism.Manifest.file(module)?, [extism.HostFn.block("shout")])?
+    let manifest = extism.Manifest.file(module)?
+    let plugin = extism.Plugin.open(move manifest, [extism.HostFn.block("shout")])?
     defer extism.Plugin.close(move plugin)
-    let output = plugin.call_with("loud", std.bytes.of_str(text), { call => Voice.shout(call.text()?) })?
+    let input = std.bytes.of_str(text)
+    let output = plugin.call_with("loud", input, { call => Voice.shout(call.text()?) })?
     std.text.from_utf8_lossy(output)
 }
 

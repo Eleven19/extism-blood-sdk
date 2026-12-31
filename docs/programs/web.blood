@@ -1,0 +1,14 @@
+/// The program of the guide `http.md`.
+namespace programs.web
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.http.Live } {
+        let manifest = extism.Manifest.file("http.wasm")?
+            .with_allowed_host("example.com")
+            .with_timeout_ms(10_000)
+        let plugin = extism.Plugin.open(move manifest, [])?
+        defer extism.Plugin.close(move plugin)
+        let page = plugin.call_text("http_get", "{\"url\":\"https://example.com/\"}")?
+        std.sys.Stdio.write_out("$page\n")?
+    }
+}

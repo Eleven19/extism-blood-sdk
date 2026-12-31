@@ -1,0 +1,32 @@
+namespace site
+
+test "renders headings, links and tables" {
+    let body = render("## Read `a` & b\n\n[Vars](vars.md#keep), [top](#top), [out](https://a.test/x.md)\n\n| a |\n| - |\n| b |\n\n### More\n", "/pdk")
+    assert body.headings == [
+        Heading { level: 2, id: "read-a-b", text: "Read <code>a</code> &amp; b" }
+        Heading { level: 3, id: "more", text: "More" }
+    ]
+    assert body.html.contains("<h3 id=\"more\"><a class=\"anchor\" href=\"#more\">More</a></h3>")
+    assert body.html.contains("href=\"/pdk/vars/#keep\"")
+    assert body.html.contains("href=\"#top\"")
+    assert body.html.contains("href=\"https://a.test/x.md\"")
+    assert body.html.contains("<div class=\"table\"><table>")
+}
+
+test "colors and escapes code" {
+    assert highlight("let x = \"<b>\"", "blood") == "<span class=\"k\">let</span> x = <span class=\"s\">&quot;&lt;b&gt;&quot;</span>"
+}
+
+test "includes items of a file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/repo")?
+        std.sys.write_text("/repo/a.blood", "namespace a\n\n/// One.\nfn one() {}\n\nfn two() { \"<\" }\n")?
+        let text = include_code("Look:\n\n```blood a.blood#two,one\n```\n", "home", "/repo")?
+        assert text == "Look:\n\n```blood a.blood#two,one\n//@ a.blood#two,one\nfn two() { \"<\" }\n\n/// One.\nfn one() {}\n```"
+        let body = render(text, "")
+        assert body.html.contains("blob/main/a.blood\">a.blood</a></figcaption>")
+        assert !body.html.contains("//@")
+        assert (try include_code("```blood a.blood#three\n```", "home", "/repo")).is_err()
+        assert (try include_code("```blood b.blood\n```", "home", "/repo")).is_err()
+    }
+}

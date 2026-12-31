@@ -1,0 +1,9 @@
+/// The code of the guides, so that the tests compile and run it.
+Package {
+    name: "snippets"
+    deps: [
+        Dep { name: "extism", caps: [], allow_ffi: true }
+        Dep { name: "extism.http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

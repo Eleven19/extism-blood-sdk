@@ -1,0 +1,32 @@
+/// The code of the guide `tasks.md`.
+namespace snippets
+
+/// A task can fail with one type only, so this type has both.
+@derive(Eq, Show)
+enum Failed {
+    Load { error: extism.LoadError }
+    Call { error: extism.CallError }
+}
+
+/// Counts the vowels of one text, with a plug-in of its own.
+fn count_alone(module: Vec<u8>, text: str) -> str
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { Failed }
+{
+    let manifest = extism.Manifest.new(module.clone())
+    let plugin = extism.Plugin.open(move manifest, []) catch { error => fail Failed.Load { error } }
+    defer extism.Plugin.close(move plugin)
+    plugin.call_text("count_vowels", text) catch { error => fail Failed.Call { error } }
+}
+
+/// Counts two texts at the same time.
+fn count_both(module: Vec<u8>, one: str, two: str) -> (str, str)
+    needs { extism.Wasmtime, extism.Http, std.Log, std.tasks.Tasks } fails { Failed }
+{
+    scope {
+        let first = fork { try count_alone(module, one) }
+        let second = fork { try count_alone(module, two) }
+        // Wait for both before the first `?`, so that no task stays.
+        let counts = (first.join_ok(), second.join_ok())
+        (counts.0?, counts.1?)
+    }
+}

@@ -1,0 +1,11 @@
+/// The program of the guide `start.md`.
+namespace programs.start
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let plugin = extism.Plugin.open(extism.Manifest.file("count_vowels.wasm")?, [])?
+        defer extism.Plugin.close(move plugin)
+        let answer = plugin.call_text("count_vowels", "Hello, World!")?
+        std.sys.Stdio.write_out("$answer\n")?
+    }
+}

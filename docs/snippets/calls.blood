@@ -1,0 +1,43 @@
+/// The code of the guide `calls.md`.
+namespace snippets
+
+/// Counts the vowels of all lines with one plug-in.
+fn vowels(mut plugin: extism.Plugin, lines: [str]) -> Vec<str>
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.CallError }
+{
+    let counts: Vec<str> = []
+    for line in lines { counts.push(plugin.call_text("count_vowels", line)?) }
+    counts
+}
+
+@derive(Eq, std.Json)
+struct Order { item: str, count: u32 }
+
+@derive(Copy, Eq, std.Json)
+struct Receipt { total: u32 }
+
+/// Gives an order to the plug-in and reads its receipt.
+fn receipt(mut plugin: extism.Plugin, order: Order) -> Receipt
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.CallError }
+{
+    plugin.call_json("receipt", order)?
+}
+
+/// Tells a person what went wrong.
+fn explain(error: extism.CallError) -> str {
+    match error {
+        .Plugin { message, .. } => "The plug-in says: $message"
+        .Timeout { after_ms } => "The plug-in took more than $after_ms ms."
+        .Trap { message, .. } => "The plug-in has a defect: $message"
+        .NoFunction { name } => "The plug-in has no function $name."
+        other => "The call failed: $other"
+    }
+}
+
+/// Uses the second function only if the plug-in has it.
+fn best(mut plugin: extism.Plugin, text: str) -> str
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.CallError }
+{
+    let name = if plugin.has("count_letters") { "count_letters" } else { "count_vowels" }
+    plugin.call_text(name, text)?
+}

@@ -1,0 +1,159 @@
+/// The HTML around the content of each page.
+namespace site
+
+/// What the `head` of a page says about it.
+priv struct Meta {
+    priv title: str
+    priv summary: str
+    /// The slug of the page, or nothing if it is not in the navigation.
+    priv slug: str = ""
+}
+
+/// A complete page.
+priv fn shell(meta: Meta, base: str, content: html.Html) -> html.Html {
+    html"""
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${meta.title}</title>
+    <meta name="description" content="${meta.summary}">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="$base/icon.svg" type="image/svg+xml">
+    <link rel="preload" href="$base/next.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="$base/style.css">
+    <script type="module" src="$base/copy.js"></script>
+    </head>
+    <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header class="top">
+    <a class="name" href="$base/"><img src="$base/icon.svg" alt="" width="22" height="28">extism-blood-sdk</a>
+    <nav aria-label="Site">
+    <a href="$base/start/">Start</a>
+    <a href="$base/reference/">Reference</a>
+    <a href="$REPOSITORY">GitHub</a>
+    </nav>
+    </header>
+    <details class="menu"><summary>All pages</summary>${page_list(meta.slug, base)}</details>
+    $content
+    <footer>
+    <p>A community project for <a href="https://extism.org">Extism</a> and
+    <a href="https://github.com/anomalyco/blood">Blood</a>. It is not an official package of either.
+    Apache-2.0. This site is a Blood program: <a href="$REPOSITORY/tree/main/site">read its source</a>.</p>
+    </footer>
+    </body>
+    </html>
+    """
+}
+
+priv fn page_list(current: str, base: str) -> html.Html {
+    let groups = html.each(sections(), { section =>
+        let links = html.each(section.pages, { page =>
+            let here = html.attr_if("aria-current", "page", page.slug == current)
+            html"<li><a href=\"$base/${page.slug}/\" $here>${page.title}</a></li>"
+        })
+        html"<h2>${section.title}</h2><ul>$links</ul>"
+    })
+    html"<nav class=\"pages\" aria-label=\"All pages\">$groups</nav>"
+}
+
+/// A page of the guide, with the page before it and the page after it.
+pub fn guide_page(page: Page, body: Body, before: Option<Page>, after: Option<Page>, base: str) -> html.Html {
+    let contents = html.each(body.headings, { heading =>
+        let text = html.Html.raw_trusted(heading.text.clone())
+        html"<li class=\"level-${heading.level}\"><a href=\"#${heading.id}\">$text</a></li>"
+    })
+    let aside = html.when(body.headings.len() > 1, { =>
+        html"<aside class=\"contents\"><nav aria-label=\"On this page\"><h2>On this page</h2><ul>$contents</ul></nav></aside>"
+    })
+    let previous = before.clone().map({ move p => html"<a rel=\"prev\" href=\"$base/${p.slug}/\"><small>Previous</small> ${p.title}</a>" })
+    let next = after.clone().map({ move p => html"<a rel=\"next\" href=\"$base/${p.slug}/\"><small>Next</small> ${p.title}</a>" })
+    let text = html.Html.raw_trusted(body.html.clone())
+    let content = html"""
+        <div class="guide">
+        <aside class="side">${page_list(page.slug, base)}</aside>
+        <main id="content"><article>$text</article>
+        <nav class="turn" aria-label="Next page">$previous$next</nav></main>
+        $aside
+        </div>
+        """
+    let title = "${page.title} | extism-blood-sdk"
+    shell(Meta { title, summary: page.summary.clone(), slug: page.slug.clone() }, base, content)
+}
+
+/// The page for an address that does not exist.
+pub fn missing_page(base: str) -> html.Html {
+    let content = html"""
+        <main id="content" class="missing"><h1>There is no page here</h1>
+        <p>The address is wrong, or the page has a new name. These are all the pages.</p>
+        ${page_list("", base)}</main>
+        """
+    shell(Meta { title: "No such page | extism-blood-sdk", summary: "There is no page at this address." }, base, content)
+}
+
+/// The home page. Its code is the example `loud`, and the figure shows one call of it.
+pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails { Broken } {
+    let code = html.Html.raw_trusted(highlight(code_of("examples/loud/loud.blood#louder", "home", root)?, "blood"))
+    let routes = html.each(sections(), { section =>
+        let links = html.each(section.pages, { page =>
+            html"<li><a href=\"$base/${page.slug}/\">${page.title}</a><p>${page.summary}</p></li>"
+        })
+        html"<section><h3>${section.title}</h3><ul>$links</ul></section>"
+    })
+    let content = html"""
+        <main id="content" class="home">
+        <section class="intro">
+        <h1>Run Extism <span class="whole">plug-ins</span> in Blood</h1>
+        <p>An Extism plug-in is a WebAssembly module, written in one of many languages. This package loads it into your
+        Blood program, and your program decides what it may do.</p>
+        <p class="actions"><a class="button" href="$base/start/">Start a host</a>
+        <a href="$base/reference/">Read the API reference</a></p>
+        </section>
+        <section class="live">
+        <h2>One call, turn by turn</h2>
+        <p>The plug-in <code>loud</code> makes its input loud, but it cannot write capital letters. It must ask your
+        program. Nothing else goes through the wall.</p>
+        <figure>
+        <div class="sides"><span>loud.wasm</span><span>Your program</span></div>
+        <ol class="calls">
+        <li><span></span><span class="answers value">call_with("loud", "hello")</span></li>
+        <li><span class="asks">shout("hello")</span><span class="answers"></span></li>
+        <li><span></span><span class="answers value">"HELLO"</span></li>
+        <li><span class="asks">"HELLO!"</span><span class="answers"></span></li>
+        </ol>
+        <p class="result"><b>Your program prints</b> HELLO!</p>
+        </figure>
+        </section>
+        <section class="source">
+        <div><h2>This is the host</h2>
+        <p>The closure after <code>call_with</code> answers <code>shout</code>. It is ordinary code, so it can use the
+        services and the variables of your program.</p>
+        <p><code>needs</code> lists what the function uses. <code>fails</code> lists what can go wrong. The compiler checks
+        both, and it makes sure that the plug-in is closed.</p>
+        <p><a href="$REPOSITORY/tree/main/examples/loud">See the complete example</a></p></div>
+        <figure class="code"><pre tabindex="0"><code>$code</code></pre></figure>
+        </section>
+        <section class="stand-ins">
+        <h2>Your program answers each request</h2>
+        <div class="table"><table>
+        <thead><tr><th>The plug-in asks for</th><th>In your program</th><th>If you do nothing</th></tr></thead>
+        <tbody>
+        <tr><td><a href="$base/manifest/#config">Config</a></td><td><a href="$base/reference/#manifestwith_config"><code>with_config</code></a></td><td>It is empty</td></tr>
+        <tr><td><a href="$base/manifest/#variables">Variables</a></td><td><a href="$base/reference/#manifestwith_max_var_bytes"><code>with_max_var_bytes</code></a></td><td>They have a limit of 1 MiB</td></tr>
+        <tr><td><a href="$base/logging/">The log</a></td><td>A layer of <code>std.Log</code></td><td>The program does not compile</td></tr>
+        <tr><td><a href="$base/http/">An HTTP request</a></td><td><a href="$base/reference/#extismhttplive"><code>extism.http.Live</code></a> and an allowed host</td><td>The call fails</td></tr>
+        <tr><td><a href="$base/host-functions/">Your own function</a></td><td><a href="$base/reference/#plugincall_with"><code>call_with</code></a></td><td>The plug-in does not load</td></tr>
+        <tr><td><a href="$base/limits/">Time and memory</a></td><td><a href="$base/reference/#manifestwith_timeout_ms"><code>with_timeout_ms</code></a>, <a href="$base/reference/#manifestwith_max_pages"><code>with_max_pages</code></a></td><td>It gets as much as it wants</td></tr>
+        </tbody></table></div>
+        </section>
+        <section class="routes"><h2>Documentation</h2><div>$routes</div></section>
+        <section class="status"><h2>Before you use it</h2>
+        <p>This package is experimental, and Blood is pre-alpha. Each version of the package is for one version of
+        Blood, now 0.0.28. It works on Linux x86-64 and on macOS with an Apple chip. To write a plug-in in Blood, use
+        <a href="https://eleven19.github.io/extism-blood-pdk/">extism-blood-pdk</a>.</p></section>
+        </main>
+        """
+    let summary = "An Extism host SDK for the Blood language, on Wasmtime."
+    shell(Meta { title: "Run Extism plug-ins in Blood", summary }, base, content)
+}
