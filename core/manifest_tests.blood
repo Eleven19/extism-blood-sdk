@@ -60,10 +60,10 @@ test "refuses what is not known" {
     assert refusal("{") == "bad"
 }
 
-test "refuses what this version cannot do" {
+test "refuses downloads without permission and duplicate module names" {
     assert refusal(r#"{"wasm": [{"url": "https://a.test/a.wasm", "method": "GET", "headers": {"a": "b"}}]}"#) == "a module from a URL"
-    assert refusal(r#"{"wasm": [{"data": "d2FzbQ=="}, {"data": "d2FzbQ=="}]}"#) == "more than one module"
-    assert refusal(r#"{"wasm": [{"data": "d2FzbQ=="}], "allowed_paths": {"a": "b"}}"#) == "allowed_paths"
+    assert refusal(r#"{"wasm": [{"data": "d2FzbQ=="}, {"data": "d2FzbQ=="}]}"#) == "bad"
+    assert refusal(r#"{"wasm": [{"data": "d2FzbQ=="}], "wasi": true}"#) == "bad"
 }
 
 test "needs one source for the module" {

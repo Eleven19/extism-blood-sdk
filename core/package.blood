@@ -4,7 +4,7 @@ Package {
     version: "0.1.0"
     src: "."
     caps: [.Fs]
-    test_caps: [.Clock, .Scheduler]
+    test_caps: [.Clock, .Env, .Scheduler]
     ffi: Ffi {
         symbols: ["extism_blood_*"]
         // scripts/repack_wasmtime.sh makes these files from the official release.

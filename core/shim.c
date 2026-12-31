@@ -6,7 +6,7 @@
 // answers with ordinary Blood code, and C never calls Blood.
 //
 // Only the thread that has the turn may touch a plug-in. The mutex of the turn orders all access,
-// so nothing else needs a lock.
+// except for the separate atomic cancellation handle.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define _CRT_SECURE_NO_WARNINGS
@@ -20,6 +20,7 @@
 #endif
 #include <errno.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,7 +39,7 @@
 #define NO_LIMIT (1u << 30)
 
 // What `extism_blood_start` and `extism_blood_answer` return. core/wasmtime.blood has the same list.
-enum { DONE = 0, HOST_CALL = 1, TRAP = 2, TIMEOUT = 3, NO_FUNCTION = 4, BAD_SIGNATURE = 5 };
+enum { DONE = 0, HOST_CALL = 1, TRAP = 2, TIMEOUT = 3, NO_FUNCTION = 4, BAD_SIGNATURE = 5, OUT_OF_FUEL = 6, CANCELLED = 7 };
 enum { TURN_CALLER, TURN_WORKER };
 enum { GO_ON, STOP_ABORT, STOP_TIMEOUT };
 
@@ -71,7 +72,31 @@ typedef struct checked {
   char name[];
 } checked;
 
+// A handle can outlive its plug-in. It never points into the store or the worker.
+enum { IDLE, RUNNING, CANCELLING };
+typedef struct {
+  atomic_uint_fast64_t refs;
+  atomic_int state;
+  wasm_engine_t *engine;
+} cancel_handle;
+
+typedef struct directory {
+  char *host, *guest;
+  struct directory *next;
+} directory;
+
+typedef struct dependency {
+  char *name;
+  wasmtime_module_t *module;
+  struct dependency *next;
+} dependency;
+
 struct plugin {
+  cancel_handle *handle;
+  bool started, wasi, wasi_output, metered;
+  uint64_t fuel, init_fuel, consumed;
+  directory *paths;
+  dependency *deps;
   wasm_engine_t *engine;
   wasmtime_module_t *kernel, *module, *checker;
   checked *results;
@@ -214,7 +239,7 @@ static bool kernel_call(plugin *p, wasmtime_context_t *cx, int which, uint64_t a
   if (trap) {
     // The time limit can stop a kernel function too. Then it is not a mistake of the plug-in.
     wasmtime_trap_code_t code;
-    if (wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_INTERRUPT) p->trap = code;
+    if (wasmtime_trap_code(trap, &code)) p->trap = code;
     wasm_trap_delete(trap);
   }
   if (error || trap) return false;
@@ -384,6 +409,53 @@ static void end_life(plugin *p) {
   p->has_instance = p->spent = false;
 }
 
+// An engine can serve several stores. An epoch tick wakes them all. Only the store
+// whose call expired or was cancelled must stop.
+static bool cancelled(plugin *p) { return atomic_load(&p->handle->state) == CANCELLING; }
+
+static wasmtime_error_t *tick(wasmtime_context_t *cx, void *data, uint64_t *delta,
+                              wasmtime_update_deadline_kind_t *kind) {
+  (void)cx;
+  plugin *p = data;
+  if (cancelled(p)) return wasmtime_error_new("cancelled");
+  if (p->deadline && now_ns() >= p->deadline) {
+    p->stop = STOP_TIMEOUT;
+    return wasmtime_error_new("timeout");
+  }
+  *delta = 1;
+  *kind = WASMTIME_UPDATE_DEADLINE_CONTINUE;
+  return NULL;
+}
+
+static bool link_wasi(plugin *p) {
+  wasi_config_t *config = wasi_config_new();
+  if (p->wasi_output) {
+    wasi_config_inherit_stdout(config);
+    wasi_config_inherit_stderr(config);
+  }
+  for (directory *d = p->paths; d; d = d->next) {
+    bool ro = !strncmp(d->host, "ro:", 3);
+    if (!wasi_config_preopen_dir(config, d->host + (ro ? 3 : 0), d->guest, !ro)) {
+      wasi_config_delete(config);
+      say(p, "cannot open a WASI directory");
+      return false;
+    }
+  }
+  wasmtime_error_t *error = wasmtime_context_set_wasi(p->cx, config);
+  if (!error) error = wasmtime_linker_define_wasi(p->linker);
+  if (!error) return true;
+  say_why(p, error, NULL);
+  return false;
+}
+
+static bool set_fuel(plugin *p, uint64_t fuel) {
+  if (!p->metered) return true;
+  wasmtime_error_t *error = wasmtime_context_set_fuel(p->cx, fuel);
+  if (!error) return true;
+  say_why(p, error, NULL);
+  return false;
+}
+
 // Makes a store with the kernel and the host functions. The plug-in itself comes at its first call.
 static bool begin_life(plugin *p) {
   end_life(p);
@@ -392,7 +464,12 @@ static bool begin_life(plugin *p) {
   // An element of a table needs about 8 bytes.
   if (p->max_bytes >= 0) wasmtime_store_limiter(p->store, p->max_bytes, p->max_bytes / 8, -1, -1, -1);
   wasmtime_context_set_epoch_deadline(p->cx, NO_LIMIT);
+  wasmtime_store_epoch_deadline_callback(p->store, tick, p, NULL);
   p->linker = wasmtime_linker_new(p->engine);
+  if (!set_fuel(p, UINT64_MAX) || (p->wasi && !link_wasi(p))) {
+    end_life(p);
+    return false;
+  }
   wasmtime_error_t *error = wasmtime_linker_module(p->linker, p->cx, ENV, strlen(ENV), p->kernel);
   for (host_fn *f = p->functions; f && !error; f = f->next) error = link_function(p, f);
   if (error) {
@@ -438,7 +515,7 @@ static wasm_functype_t *exported(plugin *p, const char *name, size_t len) {
 static bool takes_nothing(const wasm_functype_t *type) { return wasm_functype_params(type)->size == 0; }
 
 // Calls an export that takes nothing. `result` is NULL if it gives nothing.
-static bool call_export(plugin *p, const char *name, wasmtime_val_t *result) {
+static bool call_export(plugin *p, const char *name, wasmtime_val_t *result, bool entry_point) {
   wasmtime_extern_t item;
   if (!wasmtime_instance_export_get(p->cx, &p->instance, name, strlen(name), &item)) {
     say(p, "the plug-in lost a function");
@@ -447,25 +524,68 @@ static bool call_export(plugin *p, const char *name, wasmtime_val_t *result) {
   wasm_trap_t *trap = NULL;
   wasmtime_error_t *error = wasmtime_func_call(p->cx, &item.of.func, NULL, 0, result, result ? 1 : 0, &trap);
   if (!error && !trap) return true;
+  int status;
+  if (error && p->wasi && entry_point && wasmtime_error_exit_status(error, &status)) {
+    wasmtime_error_delete(error);
+    p->spent = true;
+    p->code = status;
+    return true;
+  }
   say_why(p, error, trap);
   return false;
 }
 
 static bool begin_instance(plugin *p) {
   wasm_trap_t *trap = NULL;
+  // Linked reactors can run start functions. They need the worker, call limits and host callbacks too.
+  for (dependency *d = p->deps; d; d = d->next) {
+    wasmtime_error_t *err = wasmtime_linker_module(p->linker, p->cx, d->name, strlen(d->name), d->module);
+    if (err) {
+      if (p->metered) {
+        uint64_t left;
+        wasmtime_error_t *fuel_error = wasmtime_context_get_fuel(p->cx, &left);
+        if (fuel_error) wasmtime_error_delete(fuel_error);
+        else if (!left) p->trap = WASMTIME_TRAP_CODE_OUT_OF_FUEL;
+      }
+      say_why(p, err, NULL);
+      return false;
+    }
+  }
   wasmtime_error_t *error = wasmtime_linker_instantiate(p->linker, p->cx, p->module, &p->instance, &trap);
   if (error || trap) {
     say_why(p, error, trap);
     return false;
   }
   p->has_instance = true;
+  wasm_functype_t *hs = exported(p, "hs_init", 7);
+  if (hs) {
+    wasm_functype_t *init = exported(p, "_initialize", 11);
+    bool reactor = init && takes_nothing(init) && !wasm_functype_results(init)->size;
+    if (init) wasm_functype_delete(init);
+    size_t count = wasm_functype_results(hs)->size;
+    wasm_functype_delete(hs);
+    if (reactor && !call_export(p, "_initialize", NULL, false)) return false;
+    wasmtime_extern_t item;
+    wasmtime_instance_export_get(p->cx, &p->instance, "hs_init", 7, &item);
+    wasmtime_val_t args[2] = {{.kind = WASMTIME_I32}, {.kind = WASMTIME_I32}};
+    wasmtime_val_t *results = count ? calloc(count, sizeof *results) : NULL;
+    if (count && !results) { say(p, "out of memory"); return false; }
+    error = wasmtime_func_call(p->cx, &item.of.func, args, 2, results, count, &trap);
+    if (!error && !trap) {
+      for (size_t i = 0; i < count; i++) wasmtime_val_unroot(&results[i]);
+    }
+    free(results);
+    if (!error && !trap) return true;
+    say_why(p, error, trap);
+    return false;
+  }
   const char *names[] = {"__wasm_call_ctors", "_initialize"};
   for (int i = 0; i < 2; i++) {
     wasm_functype_t *type = exported(p, names[i], strlen(names[i]));
     if (!type) continue;
     bool fits = takes_nothing(type) && wasm_functype_results(type)->size == 0;
     wasm_functype_delete(type);
-    return !fits || call_export(p, names[i], NULL);
+    return !fits || call_export(p, names[i], NULL, false);
   }
   return true;
 }
@@ -520,6 +640,8 @@ static bool read_error(plugin *p) {
 // Ends a call that did not come to its end.
 static int broken(plugin *p) {
   p->spent = true;
+  if (cancelled(p)) return CANCELLED;
+  if (p->trap == WASMTIME_TRAP_CODE_OUT_OF_FUEL) return OUT_OF_FUEL;
   if (p->stop == STOP_TIMEOUT || p->trap == WASMTIME_TRAP_CODE_INTERRUPT) return TIMEOUT;
   // The error that the plug-in set says more than the trap. The limit is far away, because the
   // epoch can be over the old one.
@@ -539,20 +661,31 @@ static int run(plugin *p) {
 
   if ((p->spent || !p->store) && !begin_life(p)) return TRAP;
   wasmtime_context_set_epoch_deadline(p->cx, 1);
+  if (cancelled(p)) return broken(p);
   // The constructors come first, so that they do not change the error and the output of the call.
-  if (!p->has_instance && !begin_instance(p)) return broken(p);
+  if (!p->has_instance && (!set_fuel(p, p->init_fuel) || !begin_instance(p))) return broken(p);
   if (has_code && !gives_i32(p, p->function)) return BAD_SIGNATURE;
+  if (!set_fuel(p, p->fuel)) return broken(p);
   uint64_t input = 0;
   if (!kernel_call(p, p->cx, ERROR_SET, 0, 0, NULL) || !kernel_call(p, p->cx, RESET, 0, 0, NULL) ||
       !write_block(p, p->cx, p->input, &input) || !kernel_call(p, p->cx, INPUT_SET, input, p->input.len, NULL)) {
+    if (p->trap == WASMTIME_TRAP_CODE_OUT_OF_FUEL) p->consumed = p->fuel;
     say(p, "out of memory for the input");
     return broken(p);
   }
   wasmtime_val_t code = {.kind = WASMTIME_I32};
-  if (!call_export(p, p->function, has_code ? &code : NULL)) return broken(p);
+  bool ok = call_export(p, p->function, has_code ? &code : NULL, true);
+  if (p->metered) {
+    uint64_t left = 0;
+    wasmtime_error_t *error = wasmtime_context_get_fuel(p->cx, &left);
+    if (error) wasmtime_error_delete(error);
+    else p->consumed = p->fuel - left;
+    // Reading the result uses trusted kernel calls. Do not charge those to the guest.
+    if (!set_fuel(p, UINT64_MAX)) return broken(p);
+  }
+  if (!ok) return broken(p);
+  if (has_code && !p->spent) p->code = code.of.i32;
   if (!strcmp(p->function, "_start")) p->spent = true; // A command runs one time.
-
-  p->code = has_code ? code.of.i32 : 0;
   // The time can end between the last instruction and here. The call is complete, so use it.
   wasmtime_context_set_epoch_deadline(p->cx, NO_LIMIT);
   if (read_error(p)) return DONE;
@@ -573,6 +706,10 @@ static void *work(void *env) {
   lock_release(p);
   while (!p->quit) {
     int event = run(p);
+    if (atomic_exchange(&p->handle->state, IDLE) == CANCELLING) {
+      p->spent = true;
+      event = CANCELLED;
+    }
     give_to_caller(p, event);
   }
   return NULL;
@@ -655,44 +792,174 @@ static void end_thread(plugin *p) {
 }
 #endif
 
-// Makes a plug-in without a module. `max_pages` is the limit of each memory, or -1.
-plugin *extism_blood_new(int64_t max_pages) {
+// A compiled plug-in owns only immutable code and settings. It needs no worker.
+plugin *extism_blood_new(int64_t max_pages, bool metered, uint64_t fuel, uint64_t init_fuel, bool wasi, bool output) {
   plugin *p = calloc(1, sizeof *p);
   if (!p) return NULL;
-  if (!begin_thread(p)) {
-    free(p);
-    return NULL;
-  }
   p->max_bytes = max_pages < 0 ? -1 : max_pages * 65536;
+  p->metered = metered;
+  p->fuel = fuel;
+  p->init_fuel = init_fuel;
+  p->wasi = wasi;
+  p->wasi_output = output;
   wasm_config_t *config = wasm_config_new();
   wasmtime_config_epoch_interruption_set(config, true);
+  wasmtime_config_consume_fuel_set(config, metered);
   wasmtime_config_max_wasm_stack_set(config, WASM_STACK);
   wasmtime_config_async_stack_size_set(config, WASM_STACK + (1u << 20));
   p->engine = wasm_engine_new_with_config(config);
   wasmtime_error_t *error = wasmtime_module_new(p->engine, KERNEL, sizeof KERNEL, &p->kernel);
   if (error) wasmtime_error_delete(error);
-  bool ok = !error;
-  for (size_t i = 0; ok && i < sizeof HOST_NAMES / sizeof *HOST_NAMES; i++) {
-    ok = extism_blood_define(p, (const uint8_t *)ENV, strlen(ENV), (const uint8_t *)HOST_NAMES[i].name,
-                             strlen(HOST_NAMES[i].name), (const uint8_t *)HOST_NAMES[i].params,
-                             strlen(HOST_NAMES[i].params), (uint8_t)HOST_NAMES[i].result);
-  }
-  if (ok) return p;
+  if (!error) return p;
   extism_blood_close(p);
   return NULL;
 }
 
-// Whether the linker has all imports, with the right types. It does not run the module.
-static bool imports_fit(plugin *p) {
+bool extism_blood_preopen(plugin *p, const uint8_t *host, size_t hn, const uint8_t *guest, size_t gn) {
+  if (!hn || !gn || memchr(host, 0, hn) || memchr(guest, 0, gn) || (hn == 3 && !memcmp(host, "ro:", 3))) return false;
+  directory **tail = &p->paths;
+  while (*tail) {
+    if (strlen((*tail)->guest) == gn && !memcmp((*tail)->guest, guest, gn)) return false;
+    tail = &(*tail)->next;
+  }
+  directory *d = calloc(1, sizeof *d);
+  if (!d) return false;
+  *tail = d;
+  d->host = text_of(host, hn);
+  d->guest = text_of(guest, gn);
+  return d->host && d->guest;
+}
+
+static dependency *find_module(dependency *list, const char *name, size_t len) {
+  for (dependency *d = list; d; d = d->next) {
+    if (strlen(d->name) == len && !memcmp(d->name, name, len)) return d;
+  }
+  return NULL;
+}
+
+// Order dependencies without recursion. No guest code can run during compilation.
+static bool order_modules(plugin *p) {
+  dependency **next = &p->deps;
+  while (*next) {
+    dependency **pick = next;
+    for (; *pick; pick = &(*pick)->next) {
+      wasm_importtype_vec_t imports;
+      wasmtime_module_imports((*pick)->module, &imports);
+      bool ready = true;
+      for (size_t i = 0; i < imports.size && ready; i++) {
+        const wasm_name_t *name = wasm_importtype_module(imports.data[i]);
+        ready = !find_module(*next, name->data, name->size);
+      }
+      wasm_importtype_vec_delete(&imports);
+      if (ready) break;
+    }
+    if (!*pick) { say(p, "cycle in the module imports"); return false; }
+    dependency *d = *pick;
+    *pick = d->next;
+    d->next = *next;
+    *next = d;
+    next = &d->next;
+  }
+  return true;
+}
+
+static bool add_dependency(plugin *p, const char *name, size_t len, wasmtime_module_t *module) {
+  if (memchr(name, 0, len) || find_module(p->deps, name, len)) {
+    say(p, "invalid or duplicate module name");
+    return false;
+  }
+  dependency *d = calloc(1, sizeof *d);
+  if (!d) return false;
+  d->name = text_of((const uint8_t *)name, len);
+  if (!d->name) { free(d); return false; }
+  d->module = module;
+  d->next = p->deps;
+  p->deps = d;
+  return true;
+}
+
+plugin *extism_blood_duplicate(plugin *source) {
+  plugin *p = calloc(1, sizeof *p);
+  if (!p) return NULL;
+  p->engine = wasmtime_engine_clone(source->engine);
+  p->kernel = wasmtime_module_clone(source->kernel);
+  p->module = wasmtime_module_clone(source->module);
+  p->max_bytes = source->max_bytes;
+  p->metered = source->metered;
+  p->fuel = source->fuel;
+  p->init_fuel = source->init_fuel;
+  p->wasi = source->wasi;
+  p->wasi_output = source->wasi_output;
+  for (directory *d = source->paths; d; d = d->next) {
+    if (!extism_blood_preopen(p, (const uint8_t *)d->host, strlen(d->host), (const uint8_t *)d->guest, strlen(d->guest))) goto fail;
+  }
+  for (dependency *d = source->deps; d; d = d->next) {
+    if (!add_dependency(p, d->name, strlen(d->name), d->module)) goto fail;
+    p->deps->module = wasmtime_module_clone(d->module);
+  }
+  // add_dependency prepends. Restore the source's checked order without inspecting imports again.
+  dependency *list = p->deps;
+  p->deps = NULL;
+  while (list) {
+    dependency *d = list;
+    list = list->next;
+    d->next = p->deps;
+    p->deps = d;
+  }
+  return p;
+fail:
+  extism_blood_close(p);
+  return NULL;
+}
+
+// A temporary linker checks function types without executing any start functions.
+static wasm_trap_t *placeholder(void *env, wasmtime_caller_t *caller, const wasmtime_val_t *args, size_t n,
+                                wasmtime_val_t *results, size_t count) {
+  (void)env; (void)caller; (void)args; (void)n; (void)results; (void)count;
+  return trap_of("link check only");
+}
+
+static bool declare_exports(plugin *p, wasmtime_linker_t *check, dependency *d) {
+  wasm_exporttype_vec_t exports;
+  wasmtime_module_exports(d->module, &exports);
+  wasmtime_error_t *error = NULL;
+  for (size_t i = 0; i < exports.size && !error; i++) {
+    const wasm_name_t *name = wasm_exporttype_name(exports.data[i]);
+    const wasm_functype_t *type = wasm_externtype_as_functype_const(wasm_exporttype_type(exports.data[i]));
+    if (type) error = wasmtime_linker_define_func(check, d->name, strlen(d->name), name->data, name->size,
+                                                  type, placeholder, NULL, NULL);
+  }
+  wasm_exporttype_vec_delete(&exports);
+  if (!error) return true;
+  say_why(p, error, NULL);
+  return false;
+}
+
+static bool imports_fit(plugin *p, wasmtime_linker_t *check, wasmtime_module_t *target) {
   wasm_importtype_vec_t all;
-  wasmtime_module_imports(p->module, &all);
-  bool fit = true;
+  wasmtime_module_imports(target, &all);
+  bool fit = true, needs_instance = false;
   for (size_t i = 0; i < all.size && fit; i++) {
     const wasm_name_t *module = wasm_importtype_module(all.data[i]);
     const wasm_name_t *name = wasm_importtype_name(all.data[i]);
+    dependency *dep = find_module(p->deps, module->data, module->size);
     bool is_function = wasm_externtype_as_functype_const(wasm_importtype_type(all.data[i])) != NULL;
+    if (dep && !is_function) {
+      // Memories, globals and tables need actual instances for Wasmtime to check their types.
+      needs_instance = true;
+      wasm_exporttype_vec_t exports;
+      wasmtime_module_exports(dep->module, &exports);
+      fit = false;
+      for (size_t j = 0; j < exports.size && !fit; j++) {
+        const wasm_name_t *other = wasm_exporttype_name(exports.data[j]);
+        fit = other->size == name->size && !memcmp(name->data, other->data, name->size);
+      }
+      wasm_exporttype_vec_delete(&exports);
+      if (!fit) say(p, "missing export in linked module");
+      continue;
+    }
     wasmtime_extern_t item;
-    bool known = wasmtime_linker_get(p->linker, p->cx, module->data, module->size, name->data, name->size, &item);
+    bool known = wasmtime_linker_get(check, p->cx, module->data, module->size, name->data, name->size, &item);
     // The kernel exports its memory, but it is not for the plug-in.
     fit = known && is_function;
     if (fit) continue;
@@ -704,9 +971,9 @@ static bool imports_fit(plugin *p) {
     say(p, text);
   }
   wasm_importtype_vec_delete(&all);
-  if (!fit) return false;
+  if (!fit || needs_instance) return fit;
   wasmtime_instance_pre_t *ready = NULL;
-  wasmtime_error_t *error = wasmtime_linker_instantiate_pre(p->linker, p->module, &ready);
+  wasmtime_error_t *error = wasmtime_linker_instantiate_pre(check, target, &ready);
   if (error) {
     say_why(p, error, NULL);
     bytes why = p->error;
@@ -722,20 +989,74 @@ static bool imports_fit(plugin *p) {
 }
 
 // Compiles the module, in the binary or the text format. If it fails, `extism_blood_text(p, 1)` says why.
-bool extism_blood_load(plugin *p, const uint8_t *wasm, size_t len) {
+bool extism_blood_compile(plugin *p, const uint8_t *name, size_t n, const uint8_t *wasm, size_t len) {
+  wasmtime_module_t *module = NULL;
   wasm_byte_vec_t binary = {0};
   bool is_binary = len >= 4 && !memcmp(wasm, "\0asm", 4);
   wasmtime_error_t *error = is_binary ? NULL : wasmtime_wat2wasm((const char *)wasm, len, &binary);
   if (!error) {
     error = wasmtime_module_new(p->engine, is_binary ? wasm : (const uint8_t *)binary.data,
-                                is_binary ? len : binary.size, &p->module);
+                                is_binary ? len : binary.size, &module);
     if (!is_binary) wasm_byte_vec_delete(&binary);
   }
   if (error) {
     say_why(p, error, NULL);
     return false;
   }
-  return begin_life(p) && imports_fit(p);
+  if (n) {
+    if (add_dependency(p, (const char *)name, n, module)) return true;
+    wasmtime_module_delete(module);
+    return false;
+  }
+  p->module = module;
+  return order_modules(p);
+}
+
+bool extism_blood_load(plugin *p) {
+  p->handle = calloc(1, sizeof *p->handle);
+  if (!p->handle) { say(p, "out of memory"); return false; }
+  atomic_init(&p->handle->refs, 1);
+  atomic_init(&p->handle->state, IDLE);
+  p->handle->engine = wasmtime_engine_clone(p->engine);
+  for (size_t i = 0; i < sizeof HOST_NAMES / sizeof *HOST_NAMES; i++) {
+    if (!extism_blood_define(p, (const uint8_t *)ENV, strlen(ENV), (const uint8_t *)HOST_NAMES[i].name,
+                             strlen(HOST_NAMES[i].name), (const uint8_t *)HOST_NAMES[i].params,
+                             strlen(HOST_NAMES[i].params), (uint8_t)HOST_NAMES[i].result)) return false;
+  }
+  if (!begin_life(p)) return false;
+  wasmtime_linker_t *check = p->deps ? wasmtime_linker_clone(p->linker) : p->linker;
+  bool ok = true;
+  for (dependency *d = p->deps; d && ok; d = d->next) {
+    ok = imports_fit(p, check, d->module) && declare_exports(p, check, d);
+  }
+  if (ok) ok = imports_fit(p, check, p->module);
+  if (p->deps) wasmtime_linker_delete(check);
+  if (!ok) return false;
+  p->started = begin_thread(p);
+  if (!p->started) say(p, "cannot start worker");
+  return p->started;
+}
+
+cancel_handle *extism_blood_handle(plugin *p) {
+  atomic_fetch_add(&p->handle->refs, 1);
+  return p->handle;
+}
+
+bool extism_blood_cancel(cancel_handle *handle) {
+  int running = RUNNING;
+  if (!atomic_compare_exchange_strong(&handle->state, &running, CANCELLING)) return false;
+  wasmtime_engine_increment_epoch(handle->engine);
+  return true;
+}
+
+void extism_blood_release(cancel_handle *handle) {
+  if (atomic_fetch_sub(&handle->refs, 1) != 1) return;
+  wasm_engine_delete(handle->engine);
+  free(handle);
+}
+
+uint64_t extism_blood_consumed(plugin *p) {
+  return p->consumed;
 }
 
 bool extism_blood_has(plugin *p, const uint8_t *name, size_t len) {
@@ -748,6 +1069,7 @@ int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, cons
                            uint64_t timeout_ms) {
   clear(&p->output);
   clear(&p->error);
+  p->consumed = 0;
   p->code = 0;
   p->trap = -1;
   p->stop = GO_ON;
@@ -764,6 +1086,7 @@ int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, cons
     say(p, "out of memory");
     return p->event = TRAP;
   }
+  atomic_store(&p->handle->state, RUNNING);
   int event = give_to_worker(p);
   if (event != HOST_CALL) clear(&p->input);
   return event;
@@ -771,6 +1094,7 @@ int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, cons
 
 static int32_t go_on(plugin *p) {
   if (p->event != HOST_CALL) return p->event;
+  if (cancelled(p)) p->stop = STOP_ABORT;
   if (p->stop == GO_ON && p->deadline && now_ns() >= p->deadline) p->stop = STOP_TIMEOUT;
   return give_to_worker(p);
 }
@@ -839,13 +1163,30 @@ void extism_blood_abort(plugin *p) {
 }
 
 void extism_blood_close(plugin *p) {
-  extism_blood_abort(p);
-  lock_acquire(p);
-  p->quit = true;
-  p->turn = TURN_WORKER;
-  cond_wake(p);
-  lock_release(p);
-  end_thread(p);
+  if (p->started) {
+    extism_blood_abort(p);
+    lock_acquire(p);
+    p->quit = true;
+    p->turn = TURN_WORKER;
+    cond_wake(p);
+    lock_release(p);
+    end_thread(p);
+  }
+  if (p->handle) extism_blood_release(p->handle);
+  while (p->paths) {
+    directory *d = p->paths;
+    p->paths = d->next;
+    free(d->host);
+    free(d->guest);
+    free(d);
+  }
+  while (p->deps) {
+    dependency *d = p->deps;
+    p->deps = d->next;
+    wasmtime_module_delete(d->module);
+    free(d->name);
+    free(d);
+  }
   end_life(p);
   if (p->module) wasmtime_module_delete(p->module);
   if (p->kernel) wasmtime_module_delete(p->kernel);

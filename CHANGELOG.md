@@ -6,6 +6,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Opt-in WASI Preview 1 with read-only or writable folders, guest exit codes and Haskell initialization.
+- Linked modules, SHA-256 checks for dependencies and module downloads from hosts that the program permits.
+- Separate fuel budgets for initialization and calls, fuel use, cancellation from a task and reusable compiled modules.
 - An example application, `examples/market`: a marketplace of rental, inventory and payment plug-ins that use each other
   through the host. All payments are simulations.
 - A small example, `examples/hello`, with a plug-in and its host in one workspace.

@@ -21,13 +21,38 @@ The compiler refuses a program that calls one plug-in from two tasks.
 
 ## What a plug-in costs
 
-Each open plug-in has its own compiled code, its own memory and one thread. The thread sleeps between two calls. To open a
-plug-in is slow, compared with a call. In a server, keep some plug-ins open and use them again.
+Each open plug-in has its own memory and one worker thread. The thread sleeps between calls.
+To share the compiled code, use [`CompiledPlugin.new`](reference.md#compiledpluginnew) once and call
+`instantiate` for each instance. Each instance has its own variables and WASI state. You can close the
+compiled plug-in while its instances are still open.
+
+```blood
+let code = extism.CompiledPlugin.new(move manifest)?
+defer extism.CompiledPlugin.close(move code)
+let first = code.instantiate([])?
+defer extism.Plugin.close(move first)
+let second = code.instantiate([])?
+defer extism.Plugin.close(move second)
+```
+
+## Stop a call
+
+Get a handle before the call and lend its token to a scoped task.
+
+```blood
+let handle = plugin.cancel_handle()
+defer extism.CancelHandle.close(move handle)
+let token = handle.token()
+```
+
+In the other task, call `token.cancel()`. It returns true if it requested a stop. If the plug-in is idle or closed,
+it returns false and has no effect on later calls. A stopped call fails with `CallError.Cancelled`. The next call
+starts a fresh instance. A host function or a blocking WASI operation must finish before the call can stop.
 
 ## A call blocks its thread
 
-A call waits until the plug-in is ready. In a program with `PoolTasks`, it uses one thread of the pool for that time. With a
-[time limit](limits.md#time), it cannot use the thread without end.
+A call waits until the plug-in is ready. In a program with `PoolTasks`, it uses one thread of the pool for that time. A
+[time limit](limits.md#time) can stop a loop in Wasm.
 
 ## A plug-in that waits for another one
 

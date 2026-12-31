@@ -49,6 +49,8 @@ test "explains the failures" {
 test "reads manifests" {
     provide { std.Log.Null, extism.Live, std.sys.MemFs } {
         std.sys.write_text("/plugin.wasm", PLUGIN)?
+        let wasi = with_files("/plugin.wasm", "files")?
+        assert wasi.wasi && wasi.allowed_paths.get("ro:files")? == "/data"
         let p = extism.Plugin.open(small("/plugin.wasm")?, [])?
         defer extism.Plugin.close(move p)
         assert p.call_text("greeting", "")? == "Good morning"

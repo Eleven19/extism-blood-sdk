@@ -17,19 +17,110 @@ pub linear struct Plugin {
 pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plugin
     needs { Wasmtime } fails { LoadError }
 {
-    check_hash(manifest)?
-    let max_pages: i64 = match manifest.max_pages { .Some(pages) => pages.to_i64(), .None => -1 }
-    let raw = Wasmtime.new(max_pages) ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
-    errdefer Wasmtime.close(raw)
-    define_all(raw, functions)?
-    if !Wasmtime.load(raw, manifest.wasm) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
-    Plugin { raw, state: state_of(move manifest), functions }
+    let raw = compile(manifest)?
+    instantiate(raw, state_of(move manifest), move functions)?
 }
 
-priv fn check_hash(manifest: Manifest) fails { LoadError } {
-    let expected = manifest.hash ?? return
-    let actual = std.enc.hex_str(std.crypto.sha256(manifest.wasm))
+/// Compiled modules. Each instance gets its own memory, variables, WASI state and limits.
+pub linear struct CompiledPlugin {
+    priv raw: Raw
+    priv state: State
+}
+
+/// Compiles the modules once. [[CompiledPlugin.instantiate]] checks their imports against the host.
+pub fn CompiledPlugin.new(move manifest: Manifest) -> CompiledPlugin needs { Wasmtime } fails { LoadError } {
+    let raw = compile(manifest)?
+    CompiledPlugin { raw, state: state_of(move manifest) }
+}
+
+/// Opens another instance. It can stay open after you close the compiled plug-in.
+pub fn CompiledPlugin.instantiate(c: CompiledPlugin, move functions: Vec<HostFn>) -> Plugin
+    needs { Wasmtime } fails { LoadError }
+{
+    let raw = Wasmtime.duplicate(c.raw) ?? fail LoadError.Invalid { message: "cannot copy compiled modules" }
+    instantiate(raw, c.state.clone(), move functions)?
+}
+
+/// Releases the compiled modules.
+pub fn CompiledPlugin.close(move c: CompiledPlugin) needs { Wasmtime } {
+    let CompiledPlugin { raw, .. } = move c
+    Wasmtime.close(raw)
+}
+
+priv fn instantiate(raw: Raw, move state: State, move functions: Vec<HostFn>) -> Plugin needs { Wasmtime } fails { LoadError } {
+    errdefer Wasmtime.close(raw)
+    define_all(raw, functions)?
+    if !Wasmtime.load(raw) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
+    Plugin { raw, state, functions }
+}
+
+priv fn compile(manifest: Manifest) -> Raw needs { Wasmtime } fails { LoadError } {
+    check_hash(manifest.wasm, manifest.hash)?
+    if manifest.initialization_fuel.is_some() && !manifest.fuel.is_some() {
+        fail LoadError.BadManifest { message: "initialization fuel needs a call fuel limit" }
+    }
+    let max_pages: i64 = match manifest.max_pages { .Some(pages) => pages.to_i64(), .None => -1 }
+    let fuel = manifest.fuel ?? 0
+    let raw = Wasmtime.new(max_pages, manifest.fuel.is_some(), fuel, manifest.initialization_fuel ?? fuel, manifest.wasi, manifest.wasi_output)
+        ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
+    errdefer Wasmtime.close(raw)
+    if manifest.wasi {
+        for (host, guest) in manifest.allowed_paths.entries() {
+            if !Wasmtime.preopen(raw, std.bytes.of_str(host), std.bytes.of_str(guest)) {
+                fail LoadError.BadManifest { message: "invalid or duplicate WASI directory: $guest" }
+            }
+        }
+    }
+    for dep in manifest.modules {
+        check_hash(dep.wasm, dep.hash)?
+        if dep.name.is_empty() || dep.name == "main" || dep.name.starts_with("extism:host/") || dep.name.starts_with("wasi_") {
+            fail LoadError.BadManifest { message: "invalid module name: ${dep.name}" }
+        }
+        if !Wasmtime.compile(raw, std.bytes.of_str(dep.name), dep.wasm) {
+            fail LoadError.Invalid { message: read_text(raw, ERROR) }
+        }
+    }
+    if !Wasmtime.compile(raw, [], manifest.wasm) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
+    raw
+}
+
+priv fn check_hash(wasm: Vec<u8>, hash: Option<str>) fails { LoadError } {
+    let expected = hash ?? return
+    let actual = std.enc.hex_str(std.crypto.sha256(wasm))
     if std.text.ascii_lower_str(expected) != actual { fail LoadError.BadHash { expected: expected.clone(), actual } }
+}
+
+/// Fuel used by the last call, excluding initialization. Gives no value when fuel is off.
+pub fn Plugin.fuel_consumed(p: Plugin) -> Option<u64> needs { Wasmtime } {
+    if p.state.metered { .Some(Wasmtime.consumed(p.raw)) } else { .None }
+}
+
+/// A handle that can stop a call from another task. Close it even if the plug-in has closed.
+pub linear struct CancelHandle {
+    priv raw: RawCancel
+}
+
+/// Gets a handle for the current and future calls of this instance.
+pub fn Plugin.cancel_handle(p: Plugin) -> CancelHandle needs { Wasmtime } {
+    CancelHandle { raw: Wasmtime.handle(p.raw) }
+}
+
+/// A reference to a handle that a scoped task can borrow.
+@derive(Copy)
+pub struct CancelToken {
+    priv handle: view RawCancel
+}
+
+/// Lends the right to cancel to another task.
+pub fn CancelHandle.token(h: CancelHandle) -> CancelToken { CancelToken { handle: h.raw } }
+
+/// Requests cancellation. Returns false if the plug-in is idle, closed or already stopping.
+pub fn CancelToken.cancel(t: CancelToken) -> bool needs { Wasmtime } { Wasmtime.cancel(t.handle.to_owned()) }
+
+/// Releases the handle. This does not stop a call.
+pub fn CancelHandle.close(move h: CancelHandle) needs { Wasmtime } {
+    let CancelHandle { raw } = move h
+    Wasmtime.release(raw)
 }
 
 /// Stops the plug-in and frees its memory.
@@ -109,6 +200,8 @@ priv fn finish(raw: Raw, event: i32, name: str, timeout_ms: u64) -> Vec<u8> need
         }
         TRAP => fail CallError.Trap { message: read_text(raw, ERROR), trap: Wasmtime.trap(raw) }
         TIMEOUT => fail CallError.Timeout { after_ms: timeout_ms }
+        OUT_OF_FUEL => fail CallError.OutOfFuel
+        CANCELLED => fail CallError.Cancelled
         NO_FUNCTION => fail CallError.NoFunction { name: name.clone() }
         _ => fail CallError.BadSignature { name: name.clone() }
     }

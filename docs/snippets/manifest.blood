@@ -17,6 +17,15 @@ fn open_from(path: str) -> extism.Plugin
     extism.Plugin.open(extism.Manifest.from_json(json)?, [])?
 }
 
+/// Make the files in one folder available to a WASI plug-in.
+fn with_files(module: str, folder: str) -> extism.Manifest needs { std.sys.Fs } fails { std.sys.IoError } {
+    extism.Manifest.file(module)?
+        .with_wasi()
+        .with_allowed_path("ro:$folder", "/data")
+        .with_fuel(10_000_000)
+        .with_timeout_ms(2_000)
+}
+
 /// The limits for a plug-in that somebody else wrote.
 fn untrusted(move module: Vec<u8>, sha256: str) -> extism.Manifest {
     extism.Manifest.new(move module)

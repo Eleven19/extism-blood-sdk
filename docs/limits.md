@@ -1,7 +1,7 @@
 # Limits
 
-A plug-in cannot read your files or your memory. But it can use much time and much memory. Set limits for each plug-in that
-you did not write:
+By default, a plug-in cannot read your files. You can give it access to folders with [WASI](manifest.md#wasi).
+Set limits on the time and memory that a plug-in can use.
 
 ```blood docs/snippets/manifest.blood#untrusted
 ```
@@ -9,6 +9,8 @@ you did not write:
 | Limit | If you do not set it | At the limit |
 | --- | --- | --- |
 | `with_timeout_ms` | No limit | `CallError.Timeout` |
+| `with_fuel` | No limit | `CallError.OutOfFuel` |
+| `with_initialization_fuel` | The call fuel limit | `CallError.OutOfFuel` |
 | `with_max_pages` | No limit. A usual, 32-bit memory ends at 4 GiB | The plug-in gets no more memory |
 | `with_max_var_bytes` | 1 MiB | `CallError.VarsFull` |
 | `with_max_http_response_bytes` | 50 MiB | `CallError.Http` |
@@ -25,7 +27,17 @@ the next call starts a [new instance](calls.md#after-a-failure) with fresh memor
 The SDK stops Wasm code between two steps. One step that fills a very large memory comes to its end first. `with_max_pages` keeps
 such a step short, so set both limits.
 
-A host function also comes to its end first. See [Host functions](host-functions.md#time).
+The SDK cannot interrupt a host function or a blocking WASI operation while it runs. See [Host functions](host-functions.md#time).
+
+## Fuel
+
+Use `with_fuel(10_000_000)` to give each call a budget of Wasmtime fuel. The cost depends on the Wasm instructions.
+The budget includes the kernel operations that prepare the input. It does not measure time spent in host functions.
+Use a time limit too.
+
+Start functions and constructors share a separate budget of the same size. To change it, add
+`with_initialization_fuel` together with `with_fuel`. Zero gives no fuel. If the plug-in runs out of fuel, the
+next call starts a fresh instance. Read the last call's use with `plugin.fuel_consumed()`.
 
 ## Memory
 

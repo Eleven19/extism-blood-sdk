@@ -1,7 +1,7 @@
 /*
  * Does the same as acceptance/acceptance.blood, with libextism:
  *
- *   reference MANIFEST INPUT FUNCTION...
+ *   reference MANIFEST INPUT [--wasi] FUNCTION...
  *
  * Calls the functions on one plug-in, in this order. Prints one line for each call: "ok" and the
  * output, or "error" and the message. The plug-in can import `shout`, which returns its text in
@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
   if (argc < 4) {
-    fprintf(stderr, "usage: %s MANIFEST INPUT FUNCTION...\n", argv[0]);
+    fprintf(stderr, "usage: %s MANIFEST INPUT [--wasi] FUNCTION...\n", argv[0]);
     return 2;
   }
   char manifest[65536];
@@ -48,14 +48,15 @@ int main(int argc, char **argv) {
   ExtismFunction *function = extism_function_new("shout", &i64, 1, &i64, 1, shout, NULL, NULL);
   const ExtismFunction *functions[] = {function};
   char *message = NULL;
-  ExtismPlugin *plugin = extism_plugin_new((const uint8_t *)manifest, length, functions, 1, false, &message);
+  int wasi = strcmp(argv[3], "--wasi") == 0;
+  ExtismPlugin *plugin = extism_plugin_new((const uint8_t *)manifest, length, functions, 1, wasi, &message);
   if (!plugin) {
     fprintf(stderr, "cannot load the plug-in: %s\n", message);
     extism_plugin_new_error_free(message);
     return 2;
   }
   extism_plugin_allow_http_response_headers(plugin);
-  for (int i = 3; i < argc; i++) {
+  for (int i = wasi ? 4 : 3; i < argc; i++) {
     if (extism_plugin_call(plugin, argv[i], (const uint8_t *)argv[2], strlen(argv[2])) == 0) {
       printf("ok %.*s\n", (int)extism_plugin_output_length(plugin), (const char *)extism_plugin_output_data(plugin));
     } else {

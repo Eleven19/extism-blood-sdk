@@ -41,8 +41,7 @@ The parameters or the result of your `HostFn` are not those of the plug-in. A bl
 
 ### the plug-in needs the function `…` of `wasi_snapshot_preview1`
 
-The plug-in was built for WASI, which version {version} does not have. Build it for `wasm32-unknown-unknown`, if its language can
-do that.
+The plug-in needs [WASI Preview 1](manifest.md#wasi). Check the folders in `allowed_paths`, then call `with_wasi()` on the manifest.
 
 ### LoadError.BadHash
 
