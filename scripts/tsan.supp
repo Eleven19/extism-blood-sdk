@@ -6,3 +6,7 @@ race:wasmtime.*-cgu
 race:/rustc/
 race:^wasmtime_
 race:^wasm_
+# Wasmtime registers its code with libgcc, which uses version locks that the tool does not know.
+race:libgcc_s
+# Wasmtime makes the trap in its signal handler. The signal comes from Wasm code, never from malloc.
+signal:wasmtime.*-cgu
