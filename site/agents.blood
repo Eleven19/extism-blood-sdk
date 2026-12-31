@@ -65,7 +65,7 @@ pub fn llms(version: str, toolchain: str) -> str {
         > An Extism host SDK for the Blood language, on Wasmtime. A Blood program loads WebAssembly plug-ins, calls them, and decides what they can do.
 
         - This is version $version, for Blood $toolchain. Both are experimental.
-        - It works on Linux x86-64 and on macOS with an Apple chip.
+        - It works on Linux x86-64, macOS with an Apple chip, and Windows x86-64.
         - Each page below is Markdown with its complete code. The files in `docs` of the repository do not have the code.
         - The code blocks name their file in the repository. Tests compile these files.
         - All payments in the marketplace example are simulations.
