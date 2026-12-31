@@ -1,0 +1,178 @@
+namespace market.testing
+
+const REFUSED: str = r#"{"Refused":{"reason":"no"}}"#
+const DECLINED: str = r#"{"Declined":{"reason":"no"}}"#
+const DONE: str = r#"{"Done":{"booking":{"text":"A","receipt":"check-receipt"}}}"#
+const HOLD: (str, str) = ("hold", r#"{"offer":"a"}"#)
+const CHARGE: (str, str) = ("charge", r#"{"cents":18000,"what":"A"}"#)
+const OFFERS: str = r#"[{"id":"a","title":"A","cents":9000,"unit":"day","stock":1,"needs":[{"name":"licence","example":"NO-1"}]}]"#
+
+bundle Plugins = { extism.Live, std.Log.Null }
+
+priv fn problems(functions: [market.fixtures.Fake]) -> Vec<str> needs { extism.Wasmtime, extism.Http, std.Log } {
+    check(std.bytes.of_str(market.fixtures.module(functions)), Map.new<str, str>()).problems
+}
+
+/// A function `book` that obeys the contract.
+priv fn correct_book() -> market.fixtures.Fake {
+    market.fixtures.Fake {
+        name: "book", wants: [("\"a\"", REFUSED), ("licence", REFUSED)], calls: [HOLD, CHARGE], needs_answer: .Some(("Ok", REFUSED))
+        output: DONE
+    }
+}
+
+priv fn rental(exported: market.fixtures.Fake) -> Vec<str> needs { extism.Wasmtime, extism.Http, std.Log } {
+    problems([
+        market.fixtures.says("register", r#"{"api":1,"id":"boats","title":"Boats"}"#), market.fixtures.says("offers", OFFERS)
+        exported.clone()
+    ])
+}
+
+priv fn correct_pay() -> market.fixtures.Fake {
+    market.fixtures.Fake { name: "pay", wants: [("number", DECLINED)], output: r#"{"Ok":{"receipt":"visa-1"}}"#, sets: [("paid", "x")] }
+}
+
+priv fn correct_refund() -> market.fixtures.Fake {
+    market.fixtures.Fake { name: "refund", output: r#"{"cents":18000}"#, unless: .Some(("paid", r#"{"cents":0}"#)), sets: [("paid", "")] }
+}
+
+priv fn payment(pay: market.fixtures.Fake, refund: market.fixtures.Fake) -> Vec<str> needs { extism.Wasmtime, extism.Http, std.Log } {
+    problems([
+        market.fixtures.says("register", r#"{"api":1,"id":"visa","title":"Visa"}"#)
+        market.fixtures.says("method", r#"{"needs":[{"name":"number","example":"42"}]}"#), pay.clone(), refund.clone()
+    ])
+}
+
+/// Whether there is only one problem, and it contains the text.
+priv fn only(found: [str], text: str) -> bool { found.len() == 1 && found[0].contains(text) }
+
+test "a correct rental has no problem" {
+    provide { Plugins } { assert rental(correct_book()) == [] }
+}
+
+test "finds a rental that books an unknown offer" {
+    provide { Plugins } {
+        let found = rental(market.fixtures.Fake { wants: [("licence", REFUSED)], ..correct_book() })
+        assert only(found, "`book` does not refuse an unknown offer")
+    }
+}
+
+test "finds a rental that books without a needed field" {
+    provide { Plugins } {
+        let found = rental(market.fixtures.Fake { wants: [("\"a\"", REFUSED)], ..correct_book() })
+        assert only(found, "`book` of `a` does not refuse an order without `licence`")
+    }
+}
+
+test "finds a rental that books after a declined payment and without a free unit" {
+    provide { Plugins } {
+        let found = rental(market.fixtures.Fake { needs_answer: .None, ..correct_book() })
+        assert found.len() == 2
+        assert found[0].contains("`book` of `a` does not refuse when no unit is free")
+        assert found[1].contains("`book` of `a` does not refuse when the payment is declined")
+    }
+}
+
+test "finds a rental that charges a different price" {
+    provide { Plugins } {
+        let found = rental(market.fixtures.Fake { calls: [HOLD, ("charge", r#"{"cents":17000,"what":"A"}"#)], ..correct_book() })
+        assert only(found, "`book` of `a` charges 17000 cents, and 2 units cost 18000")
+    }
+}
+
+test "finds a rental that charges without a unit" {
+    provide { Plugins } {
+        assert only(rental(market.fixtures.Fake { calls: [CHARGE], ..correct_book() }), "`book` of `a` charges before it holds a unit")
+    }
+}
+
+test "finds a rental that charges two times" {
+    provide { Plugins } {
+        let found = rental(market.fixtures.Fake { calls: [HOLD, CHARGE, CHARGE], ..correct_book() })
+        assert only(found, "`book` of `a` charges 2 times")
+    }
+}
+
+test "finds a rental that invents a receipt" {
+    provide { Plugins } {
+        let output = r#"{"Done":{"booking":{"text":"A","receipt":"free"}}}"#
+        assert only(rental(market.fixtures.Fake { output, ..correct_book() }), "`book` of `a` returns a receipt that `charge` did not give")
+    }
+}
+
+test "finds a rental that refuses its own example" {
+    provide { Plugins } {
+        let found = rental(market.fixtures.says("book", REFUSED))
+        assert only(found, "`book` of `a` refuses the examples of its needs: no")
+    }
+}
+
+test "finds a rental that stops" {
+    provide { Plugins } {
+        let found = rental(market.fixtures.Fake { end: .Traps, ..correct_book() })
+        assert found.len() >= 1
+        assert found[0].contains("`book` stopped")
+    }
+}
+
+test "a correct payment plug-in has no problem" {
+    provide { Plugins } { assert payment(correct_pay(), correct_refund()) == [] }
+}
+
+test "finds a payment that gives a new receipt for the same key" {
+    provide { Plugins } {
+        let pay = market.fixtures.Fake {
+            output: r#"{"Ok":{"receipt":"visa-2"}}"#, unless: .Some(("paid", r#"{"Ok":{"receipt":"visa-1"}}"#)), ..correct_pay()
+        }
+        assert only(payment(pay, correct_refund()), "`pay` gives a new receipt for the same key")
+    }
+}
+
+test "finds a payment that pays without its need" {
+    provide { Plugins } {
+        let found = payment(market.fixtures.Fake { wants: [], ..correct_pay() }, correct_refund())
+        assert only(found, "`pay` does not decline a payment without `number`")
+    }
+}
+
+test "finds a refund that gives the money two times" {
+    provide { Plugins } {
+        let found = payment(correct_pay(), market.fixtures.says("refund", r#"{"cents":18000}"#))
+        assert found.len() == 2
+        assert found[0].contains("`refund` gives 18000 cents the second time")
+        assert found[1].contains("`refund` gives 18000 cents for a key that did not pay")
+    }
+}
+
+priv fn inventory(take: market.fixtures.Fake) -> Vec<str> needs { extism.Wasmtime, extism.Http, std.Log } {
+    problems([
+        market.fixtures.says("register", r#"{"api":1,"id":"inventory","title":"Inventory"}"#), market.fixtures.says("stock", "")
+        market.fixtures.says("release", r#"{"units":1}"#), market.fixtures.says("left", "[1]"), take.clone()
+    ])
+}
+
+test "finds an inventory that ignores a key" {
+    provide { Plugins } {
+        // The second question for one booking takes a second unit.
+        let forgets = market.fixtures.Fake { name: "take", output: "\"None\"", unless: .Some(("held", "\"Ok\"")), sets: [("held", "x")] }
+        assert inventory(forgets).any({ line => line.contains("`take` does not know that the key already holds a unit") })
+        // All bookings get the same unit.
+        let found = inventory(market.fixtures.says("take", "\"Ok\""))
+        assert found.any({ line => line.contains("`take` gives a unit when no unit is free") })
+        assert found.any({ line => line.contains("`left` returns [1], and [0] is correct") })
+        assert found.any({ line => line.contains("`release` gives 1 units the second time") })
+    }
+}
+
+test "says why the host does not accept a plug-in" {
+    provide { Plugins } {
+        let old = problems([
+            market.fixtures.says("register", r#"{"api":2,"id":"boats","title":"Boats"}"#), market.fixtures.says("offers", OFFERS), correct_book()
+        ])
+        assert only(old, "version 2")
+        // A payment plug-in cannot use the functions for rentals.
+        let greedy = payment(market.fixtures.Fake { calls: [HOLD], ..correct_pay() }, correct_refund())
+        assert only(greedy, "it does not load")
+        assert only(problems([market.fixtures.says("greet", "hello")]), "has no function `book`, `pay` or `take`")
+    }
+}

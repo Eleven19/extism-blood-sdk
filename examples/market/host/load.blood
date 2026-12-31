@@ -5,13 +5,13 @@
 namespace market.host
 
 /// The time limit of a rental plug-in. It includes the other plug-ins that it uses, so it is larger than their limits together.
-const RENTAL_MS: u64 = 5000
+pub const RENTAL_MS: u64 = 5000
 
 /// The time limit of the inventory and of a payment plug-in.
-const SERVICE_MS: u64 = 1000
+pub const SERVICE_MS: u64 = 1000
 
 /// The memory limit of each plug-in, in pages of 64 KiB.
-const PAGES: u32 = 256
+pub const PAGES: u32 = 256
 
 const MAX_CENTS: u64 = 100_000_000
 
@@ -160,7 +160,7 @@ priv fn add_stock(mut stockroom: Stockroom, rental: Rental)
 }
 
 /// Opens the module with the limits of the marketplace. A plug-in cannot send HTTP requests, also if the manifest permits it.
-priv fn load(move manifest: extism.Manifest, timeout_ms: u64, move functions: Vec<extism.HostFn>) -> extism.Plugin
+pub fn load(move manifest: extism.Manifest, timeout_ms: u64, move functions: Vec<extism.HostFn>) -> extism.Plugin
     needs { extism.Wasmtime } fails { NotUsed }
 {
     manifest.timeout_ms = .Some(timeout_ms)

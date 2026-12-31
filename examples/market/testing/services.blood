@@ -1,0 +1,82 @@
+/// The checks of a payment plug-in and of the inventory. The host can ask each of them two times for one booking.
+namespace market.testing
+
+const KEY: str = "check-1"
+const OTHER_KEY: str = "check-2"
+const CENTS: u64 = 18000
+
+priv fn check_payment(mut report: Report, mut plugin: extism.Plugin, needed: [market.api.Need])
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken }
+{
+    let fields = examples(needed)
+    let first = match pay(mut plugin, KEY, fields)? {
+        .Ok { receipt } => receipt
+        .Declined { reason } => fail Broken { message: "`pay` declines the examples of its needs: $reason" }
+        .Unavailable => fail Broken { message: "`pay` returns `Unavailable`, and only the host can say that" }
+    }
+    if first.is_empty() { report.problems.push("`pay` gives an empty receipt") }
+    if pay(mut plugin, KEY, fields)? != (market.api.Paid.Ok { receipt: first }) {
+        report.problems.push("`pay` gives a new receipt for the same key")
+    }
+    let back = refund(mut plugin, KEY)?
+    if back != CENTS { report.problems.push("`refund` gives $back cents, and the payment was $CENTS") }
+    let again = refund(mut plugin, KEY)?
+    if again != 0 { report.problems.push("`refund` gives $again cents the second time") }
+    let nothing = refund(mut plugin, OTHER_KEY)?
+    if nothing != 0 { report.problems.push("`refund` gives $nothing cents for a key that did not pay") }
+    for i in 0..needed.len() {
+        let need = needed[i]
+        let others = fields.clone()
+        let _ = others.remove(need.name)
+        if !(pay(mut plugin, "check-missing-$i", others)? is .Declined { .. }) {
+            report.problems.push("`pay` does not decline a payment without `${need.name}`")
+        }
+    }
+}
+
+priv fn pay(mut plugin: extism.Plugin, key: str, fields: Map<str, str>) -> market.api.Paid
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken }
+{
+    let payment = market.api.Payment {
+        key: key.clone(), seller: "check", customer: "Ada", cents: CENTS, what: "a check", fields: fields.clone()
+    }
+    ask<market.api.Payment, market.api.Paid>(mut plugin, "pay", payment)?
+}
+
+priv fn refund(mut plugin: extism.Plugin, key: str) -> u64 needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken } {
+    ask<market.api.Refund, market.api.Refunded>(mut plugin, "refund", market.api.Refund { key: key.clone() })?.cents
+}
+
+/// Uses an item with one unit.
+priv fn check_inventory(mut report: Report, mut plugin: extism.Plugin)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken }
+{
+    let stock = std.json.encode(market.api.Stock { item: "check/a", units: 1 })
+    let _ = plugin.call_text("stock", stock) catch { e => fail Broken { message: market.host.problem_of("stock", e) } }
+    check_left(mut report, mut plugin, 1)?
+    if !take(mut plugin, KEY)? { report.problems.push("`take` gives no unit when one is free") }
+    if !take(mut plugin, KEY)? { report.problems.push("`take` does not know that the key already holds a unit") }
+    check_left(mut report, mut plugin, 0)?
+    if take(mut plugin, OTHER_KEY)? { report.problems.push("`take` gives a unit when no unit is free") }
+    let back = release(mut plugin, KEY)?
+    if back != 1 { report.problems.push("`release` gives $back units, and the key held 1") }
+    let again = release(mut plugin, KEY)?
+    if again != 0 { report.problems.push("`release` gives $again units the second time") }
+    if !take(mut plugin, OTHER_KEY)? { report.problems.push("`take` gives no unit after a release") }
+}
+
+priv fn check_left(mut report: Report, mut plugin: extism.Plugin, correct: u64)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken }
+{
+    let items: Vec<str> = ["check/a"]
+    let units = ask<Vec<str>, Vec<u64>>(mut plugin, "left", items)?
+    if units != [correct] { report.problems.push("`left` returns ${std.json.encode(units)}, and [$correct] is correct") }
+}
+
+priv fn take(mut plugin: extism.Plugin, key: str) -> bool needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken } {
+    ask<market.api.Take, market.api.Held>(mut plugin, "take", market.api.Take { key: key.clone(), item: "check/a" })? == .Ok
+}
+
+priv fn release(mut plugin: extism.Plugin, key: str) -> u64 needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken } {
+    ask<market.api.Release, market.api.Released>(mut plugin, "release", market.api.Release { key: key.clone() })?.units
+}

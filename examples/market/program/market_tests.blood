@@ -58,8 +58,3 @@ test "writes money" {
     assert money(5) == "0.05"
     assert money(0) == "0.00"
 }
-
-test "does not print control characters" {
-    assert printable("a\u{1b}[31mb\n") == "a\u{fffd}[31mb\u{fffd}"
-    assert printable("é\u{9b}\u{7f} ok") == "é\u{fffd}\u{fffd} ok"
-}

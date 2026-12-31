@@ -98,14 +98,3 @@ fn money(cents: u64) -> str {
     std.text.push_u64_pad_start(mut out, cents % 100, 2, std.text.Char(0x30))
     out
 }
-
-/// The text with U+FFFD in place of each control character. A plug-in can put a sequence into its text that changes what
-/// the terminal shows, so the program prints all texts of plug-ins through this function.
-fn printable(text: str) -> str {
-    let out = ""
-    for c in text.chars() {
-        let control = c < 0x20 || c >= 0x7f && c < 0xa0
-        std.text.push_char(mut out, if control { std.text.Char(0xfffd) } else { c })
-    }
-    out
-}

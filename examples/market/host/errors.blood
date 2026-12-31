@@ -40,7 +40,7 @@ impl Show for NotUsed {
 }
 
 /// A sentence about a call of the function `name` that failed.
-priv fn problem_of(name: str, e: extism.CallError) -> str {
+pub fn problem_of(name: str, e: extism.CallError) -> str {
     match e {
         .Plugin { message, .. } => "`$name` failed: $message"
         .Trap { message, .. } => "`$name` stopped: $message"

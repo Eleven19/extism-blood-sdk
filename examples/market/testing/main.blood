@@ -1,0 +1,27 @@
+/// The program: `market-check MODULE [NAME=VALUE]...`. The pairs are the config of the plug-in.
+namespace market.testing
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, extism.Live, std.Log.Null } {
+        let args = std.os.args()
+        if args.is_empty() { return stop("usage: market-check MODULE [NAME=VALUE]...") }
+        let config: Map<str, str> = Map.new()
+        for arg in args[1..] {
+            let pair = std.text.split_once(arg, "=") ?? return stop("`$arg` is not NAME=VALUE")
+            config.insert(pair.before.clone(), pair.after.clone())
+        }
+        let wasm = std.sys.Fs.read(args[0]) catch {
+            std.sys.IoError { kind, .. } => return stop("${args[0]}: ${kind.message()}")
+        }
+        let report = check(wasm, config)
+        for problem in report.problems { std.sys.Stdio.write_out("${market.host.printable(problem)}\n")? }
+        if !report.problems.is_empty() { return 1 }
+        std.sys.Stdio.write_out("ok: ${report.id} obeys version ${market.api.VERSION} of the contract\n")?
+        0
+    }
+}
+
+priv fn stop(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(message)
+    2
+}

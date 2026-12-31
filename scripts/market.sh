@@ -31,7 +31,7 @@ together() {
 }
 
 together "build_plugin hello_plugin" "build_program hello_host.main hello_host" \
-  "build_program market.main market" \
+  "build_program market.main market" "build_program market.testing.main market-check" \
   "build_plugin sailboats" "build_plugin jetskis" "build_plugin videos" \
   "build_plugin inventory" "build_plugin card" "build_plugin applepay" "build_plugin googlepay" "build_plugin paypal"
 
@@ -54,11 +54,33 @@ imports videos "charge"
 for plugin in inventory card applepay googlepay paypal; do imports "$plugin" ""; done
 echo "ok: imports"
 
+# --- The contract check ---
+
+# A folder with the plan and the plug-ins, as a person has it.
+mkdir "$work/shop" "$work/shop/dist"
+cp examples/market/market.json "$work/shop/"
+cp "$work"/{sailboats,jetskis,videos,inventory,card,applepay,googlepay,paypal}.wasm "$work/shop/dist/"
+
+# Prints one line for each plug-in of the plan $1: its module and its config, with tabs between them.
+plugs() {
+  "${PYTHON:-python3}" - "$1" <<'PYTHON'
+import json, sys
+plan = json.load(open(sys.argv[1]))
+for plug in [plan["inventory"], *plan["rentals"], *plan["payments"]]:
+    print(plug["module"], *(f"{name}={value}" for name, value in plug.get("config", {}).items()), sep="\t")
+PYTHON
+}
+while IFS=$'\t' read -r -a words; do
+  "$work/market-check" "$work/shop/${words[0]}" "${words[@]:1}" || fail "${words[*]}: $(cat "$work/checks.txt")"
+done < <(plugs "$work/shop/market.json") >"$work/checks.txt"
+[ "$(grep -c '^ok: ' "$work/checks.txt")" -eq 11 ] || fail "the contract checks: $(cat "$work/checks.txt")"
+# A card without its config is not a correct plug-in.
+if "$work/market-check" "$work/card.wasm" >"$work/checks.txt"; then fail "the contract check accepts a card without a config"; fi
+echo "ok: the contract check"
+
 # --- A session of the marketplace ---
 
-# A folder with the plan and the plug-ins, as a person has it. One more rental is not a plug-in.
-mkdir "$work/shop" "$work/shop/dist"
-cp "$work"/{sailboats,jetskis,videos,inventory,card,applepay,googlepay,paypal}.wasm "$work/shop/dist/"
+# One more rental is not a plug-in.
 echo "this is not Wasm" >"$work/shop/dist/broken.wasm"
 "${PYTHON:-python3}" - examples/market/market.json "$work/shop/market.json" <<'PYTHON'
 import json, sys

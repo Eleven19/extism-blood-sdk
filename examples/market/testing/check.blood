@@ -1,0 +1,74 @@
+/// Uses a finished plug-in as the marketplace does, and writes down what does not obey the contract.
+///
+/// The check plays all other parts of the marketplace itself, so it needs only the one module.
+namespace market.testing
+
+/// What the check found.
+pub struct Report {
+    /// The id of the plug-in, or an empty text if the host does not accept it.
+    pub id: str = ""
+    /// One sentence for each problem. A plug-in without a problem obeys the contract.
+    pub problems: Vec<str> = []
+}
+
+/// Checks a plug-in. Its functions show if it is a rental plug-in, a payment plug-in or the inventory.
+pub fn check(wasm: [u8], config: Map<str, str>) -> Report needs { extism.Wasmtime, extism.Http, std.Log } {
+    let report = Report {}
+    find_problems(mut report, wasm, config) catch { e => report.problems.push("$e") }
+    report
+}
+
+priv fn find_problems(mut report: Report, wasm: [u8], config: Map<str, str>)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { market.host.NotUsed }
+{
+    let plugin = open(wasm, config)?
+    defer extism.Plugin.close(move plugin)
+    // The host opens the plug-in one more time, and does the first part of the check: the functions, the version, the id
+    // and the offers.
+    if plugin.has("book") {
+        let rental = market.host.Rental.open(manifest(wasm, config))?
+        defer market.host.Rental.close(move rental)
+        report.id = rental.about.id.clone()
+        check_rental(mut report, mut plugin, rental.offers)
+    } else if plugin.has("pay") {
+        let method = market.host.Method.open(manifest(wasm, config))?
+        defer market.host.Method.close(move method)
+        report.id = method.about.id.clone()
+        check_payment(mut report, mut plugin, method.needs) catch { e => report.problems.push(e.message) }
+    } else if plugin.has("take") {
+        let stockroom = market.host.Stockroom.open(manifest(wasm, config))?
+        defer market.host.Stockroom.close(move stockroom)
+        report.id = stockroom.about.id.clone()
+        check_inventory(mut report, mut plugin) catch { e => report.problems.push(e.message) }
+    } else {
+        report.problems.push("it has no function `book`, `pay` or `take`, so it is not a plug-in of the marketplace")
+    }
+}
+
+priv fn manifest(wasm: [u8], config: Map<str, str>) -> extism.Manifest {
+    let manifest = extism.Manifest.new(wasm.to_vec())
+    manifest.config = config.clone()
+    manifest
+}
+
+/// Opens the module with the functions of a rental plug-in. The host decides later if this plug-in can have them.
+priv fn open(wasm: [u8], config: Map<str, str>) -> extism.Plugin needs { extism.Wasmtime } fails { market.host.NotUsed } {
+    let functions: Vec<extism.HostFn> = [extism.HostFn.block("hold"), extism.HostFn.block("charge")]
+    market.host.load(manifest(wasm, config), market.host.RENTAL_MS, move functions)?
+}
+
+/// A function does not work, so the check cannot go on.
+priv struct Broken { priv message: str }
+
+/// Calls a function, and stops the check if the function fails.
+priv fn ask<I: std.Json, O: std.Json>(mut plugin: extism.Plugin, name: str, input: I) -> O
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken }
+{
+    plugin.call_json(name, input) catch { e => fail Broken { message: market.host.problem_of(name, e) } }
+}
+
+priv fn examples(needed: [market.api.Need]) -> Map<str, str> {
+    let fields: Map<str, str> = Map.new()
+    for need in needed { fields.insert(need.name.clone(), need.example.clone()) }
+    fields
+}

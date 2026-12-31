@@ -10,7 +10,7 @@ bundle Needs = { std.sys.Fs, std.sys.Stdio, extism.Wasmtime, extism.Http, std.Lo
 layer Warnings: std.Log needs { std.sys.Stdio } {
     fn enabled(level: std.log.Level, _target: str) -> bool { level >= .Warn }
     fn emit(level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, msg: str, _fields: [std.log.Field]) {
-        if level >= .Warn { std.sys.Stdio.eprintln(printable("warning: $msg")) }
+        if level >= .Warn { std.sys.Stdio.eprintln(market.host.printable("warning: $msg")) }
     }
     fn begin_span(
         _level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>, _name: str, _fields: [std.log.Field]
@@ -49,7 +49,7 @@ pub fn main() -> u8 {
 }
 
 priv fn stop(message: str) -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln(printable("market: $message"))
+    std.sys.Stdio.eprintln(market.host.printable("market: $message"))
     1
 }
 
@@ -60,7 +60,7 @@ priv fn complain(plug: market.host.Plug, why: market.host.NotUsed) needs { std.s
         .Some(parts) => parts.before.clone()
         .None => reason.clone()
     }
-    std.sys.Stdio.eprintln(printable("not used: ${plug.module}: $line"))
+    std.sys.Stdio.eprintln(market.host.printable("not used: ${plug.module}: $line"))
 }
 
 priv fn open_stockroom(plug: market.host.Plug) -> market.host.Stockroom needs { Needs } fails { market.host.NotUsed } {
@@ -79,7 +79,7 @@ priv fn add_method(mut methods: market.host.Methods, plug: market.host.Plug) nee
 
 /// Prints a line. It can contain text of a plug-in.
 priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    std.sys.Stdio.write_out("${printable(line)}\n")?
+    std.sys.Stdio.write_out("${market.host.printable(line)}\n")?
 }
 
 /// Runs the commands until `quit` or the end of the input.

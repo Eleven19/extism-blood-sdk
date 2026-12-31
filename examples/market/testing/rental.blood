@@ -1,0 +1,141 @@
+/// The check of a rental plug-in.
+namespace market.testing
+
+/// How many units of time the check books. The price of one unit and the price of the order are then different.
+const COUNT: u64 = 2
+
+/// The receipt that `charge` gives during the check.
+const RECEIPT: str = "check-receipt"
+
+/// Plays the host for one booking: it answers `hold` and `charge`, and writes down what is wrong.
+priv struct Desk {
+    priv offer: market.api.Offer
+    /// The answers.
+    priv held: market.api.Held = .Ok
+    priv paid: market.api.Paid = .Ok { receipt: RECEIPT }
+    /// What the plug-in did.
+    priv holds: bool = false
+    priv charges: u64 = 0
+    priv wrong: Vec<str> = []
+}
+
+priv fn Desk.hold(mut desk: Desk, input: str) -> market.api.Held {
+    let hold = std.json.decode<market.api.Hold>(input) catch {
+        bad => {
+            desk.wrong.push("gives `hold` an input that is not in the contract: ${bad.format()}")
+            return .None
+        }
+    }
+    if hold.offer != desk.offer.id {
+        desk.wrong.push("holds a unit of `${hold.offer}`")
+        return .None
+    }
+    if desk.offer.stock.is_none() {
+        desk.wrong.push("holds a unit, and the offer has no stock")
+        return .None
+    }
+    desk.holds = desk.held == .Ok
+    desk.held
+}
+
+priv fn Desk.charge(mut desk: Desk, input: str) -> market.api.Paid {
+    desk.charges += 1
+    let charge = std.json.decode<market.api.Charge>(input) catch {
+        bad => {
+            desk.wrong.push("gives `charge` an input that is not in the contract: ${bad.format()}")
+            return .Declined { reason: "not in the contract" }
+        }
+    }
+    if desk.offer.stock.is_some() && !desk.holds {
+        desk.wrong.push("charges before it holds a unit")
+        return .Declined { reason: "no unit" }
+    }
+    if charge.cents != desk.offer.cents * COUNT {
+        desk.wrong.push("charges ${charge.cents} cents, and $COUNT units cost ${desk.offer.cents * COUNT}")
+        return .Declined { reason: "not the price" }
+    }
+    desk.paid.clone()
+}
+
+/// Checks each offer alone, and then an offer that does not exist.
+priv fn check_rental(mut report: Report, mut plugin: extism.Plugin, offers: [market.api.Offer])
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let all_fields: Map<str, str> = Map.new()
+    for offer in offers {
+        for need in offer.needs { all_fields.insert(need.name.clone(), need.example.clone()) }
+        check_offer(mut report, mut plugin, offer)
+    }
+    let id = "unknown"
+    while offers.any({ offer => offer.id == id }) { id.push("-x") }
+    let desk = Desk { offer: market.api.Offer { id, title: "", cents: 1, unit: "", stock: .Some(1) }, held: .None }
+    must_refuse(mut report, mut plugin, mut desk, all_fields, "`book` does not refuse an unknown offer")
+}
+
+priv fn check_offer(mut report: Report, mut plugin: extism.Plugin, offer: market.api.Offer)
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let this = "`book` of `${offer.id}`"
+    let fields = examples(offer.needs)
+    let desk = Desk { offer: offer.clone() }
+    let booked = book(mut plugin, mut desk, fields) catch {
+        e => {
+            report.problems.push("$this: ${e.message}")
+            return
+        }
+    }
+    if !desk.wrong.is_empty() {
+        for wrong in desk.wrong { report.problems.push("$this $wrong") }
+        return
+    }
+    match booked {
+        .Refused { reason } => {
+            report.problems.push("$this refuses the examples of its needs: $reason")
+            return
+        }
+        .Done { booking } => {
+            if desk.charges != 1 { report.problems.push("$this charges ${desk.charges} times") }
+            else if booking.receipt != RECEIPT { report.problems.push("$this returns a receipt that `charge` did not give") }
+        }
+    }
+    if offer.stock.is_some() {
+        let full = Desk { offer: offer.clone(), held: .None }
+        must_refuse(mut report, mut plugin, mut full, fields, "$this does not refuse when no unit is free")
+    }
+    let poor = Desk { offer: offer.clone(), paid: .Declined { reason: "the check declines this payment" } }
+    let answer = try book(mut plugin, mut poor, fields)
+    if !refused(answer) { report.problems.push("$this does not refuse when the payment is declined") }
+    for need in offer.needs {
+        let others = fields.clone()
+        let _ = others.remove(need.name)
+        let desk = Desk { offer: offer.clone() }
+        must_refuse(mut report, mut plugin, mut desk, others, "$this does not refuse an order without `${need.name}`")
+    }
+}
+
+/// The plug-in must refuse this order, and it must not ask for money first.
+priv fn must_refuse(mut report: Report, mut plugin: extism.Plugin, mut desk: Desk, fields: Map<str, str>, problem: str)
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let answer = try book(mut plugin, mut desk, fields)
+    if !refused(answer) || desk.charges > 0 || !desk.wrong.is_empty() { report.problems.push(problem.clone()) }
+}
+
+priv fn refused(answer: Result<market.api.Booked, Broken>) -> bool { answer is .Ok(.Refused { .. }) }
+
+priv fn book(mut plugin: extism.Plugin, mut desk: Desk, fields: Map<str, str>) -> market.api.Booked
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { Broken }
+{
+    let order = market.api.Order { offer: desk.offer.id.clone(), count: COUNT, customer: "Ada", fields: fields.clone() }
+    let output: Result<Vec<u8>, extism.CallError> =
+        try plugin.call_with("book", std.bytes.of_str(std.json.encode(order)), { call =>
+            if call.name == "hold" { std.json.encode(desk.hold(call.text()?)) } else { std.json.encode(desk.charge(call.text()?)) }
+        })
+    let bytes = match output {
+        .Ok(bytes) => bytes.clone()
+        .Err(e) => fail Broken { message: market.host.problem_of("book", e) }
+    }
+    std.json.decode_bytes<market.api.Booked>(bytes) catch {
+        bad => fail Broken { message: "`book` returned something that is not in the contract: ${bad.format()}" }
+    }
+}

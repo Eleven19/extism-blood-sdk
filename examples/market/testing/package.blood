@@ -1,0 +1,11 @@
+/// `market-check` tells the author of a plug-in if the plug-in obeys the contract.
+Package {
+    name: "market.testing"
+    entry: "market.testing.main"
+    deps: [
+        Dep { name: "market.api", caps: [] }
+        Dep { name: "market.host", caps: [.Fs], allow_ffi: true }
+        Dep { name: "extism", caps: [.Fs], allow_ffi: true }
+    ]
+    test_deps: [Dep { name: "market.fixtures", caps: [] }]
+}

@@ -14,8 +14,12 @@ pub enum End {
 /// A function of a plug-in.
 pub struct Fake {
     pub name: str
+    /// Texts that the input must contain. Without one of them, the output is the text next to it, and nothing else occurs.
+    pub wants: Vec<(str, str)> = []
     /// The functions of the host that it calls, each with its input.
     pub calls: Vec<(str, str)> = []
+    /// If an answer of the host does not contain this text, the output is the text next to it, and nothing else occurs.
+    pub needs_answer: Option<(str, str)> = .None
     pub output: str = ""
     /// The output is `Refused`, and the reason is the last answer of the host, with `'` in place of `"`.
     pub tells: bool = false
@@ -41,12 +45,18 @@ pub fn module(functions: [Fake]) -> str {
     let bodies = ""
     for f in functions {
         bodies.push("  (func (export \"${f.name}\") (result i32) (local $$reply i64)\n")
+        for (text, output) in f.wants {
+            bodies.push("    (if (i32.eqz (call $$has (call $$in) ${texts.add(text)})) (then (call $$say ${texts.add(output)}) (return (i32.const 0))))\n")
+        }
         for (called, input) in f.calls {
             if !imported.contains(called) {
                 imports.push("  (import \"extism:host/user\" \"$called\" (func $$$called (param i64) (result i64)))\n")
                 imported.push(called.clone())
             }
             bodies.push("    (local.set $$reply (call $$$called (call $$block ${texts.add(input)})))\n")
+            if f.needs_answer is .Some((text, output)) {
+                bodies.push("    (if (i32.eqz (call $$has (local.get $$reply) ${texts.add(text)})) (then (call $$say ${texts.add(output)}) (return (i32.const 0))))\n")
+            }
         }
         if !f.keeps_input.is_empty() {
             bodies.push("    (call $$set (call $$block ${texts.add(f.keeps_input)}) (call $$in))\n")
@@ -94,7 +104,7 @@ const ENV: str = r#"  (import "extism:host/env" "output_set" (func $out (param i
   (import "extism:host/env" "var_set" (func $set (param i64 i64)))
 "#
 
-/// `block` copies a text to a new block. `say` makes it the output.
+/// `block` copies a text to a new block. `say` makes it the output. `has` looks for a text in a block.
 const HELPERS: str = r#"  (func $block (param $at i32) (param $len i32) (result i64) (local $b i64) (local $i i32)
     (local.set $b (call $alloc (i64.extend_i32_u (local.get $len))))
     (block $end (loop $next
@@ -106,6 +116,20 @@ const HELPERS: str = r#"  (func $block (param $at i32) (param $len i32) (result 
   (func $say (param $at i32) (param $len i32)
     (call $out (call $block (local.get $at) (local.get $len)) (i64.extend_i32_u (local.get $len))))
   (func $give (param $block i64) (call $out (local.get $block) (call $length (local.get $block))))
+  (func $has (param $block i64) (param $at i32) (param $len i32) (result i32) (local $from i64) (local $i i32)
+    (block $no (loop $start
+      (br_if $no (i64.gt_u (i64.add (local.get $from) (i64.extend_i32_u (local.get $len))) (call $length (local.get $block))))
+      (local.set $i (i32.const 0))
+      (block $different (loop $next
+        (if (i32.ge_u (local.get $i) (local.get $len)) (then (return (i32.const 1))))
+        (br_if $different (i32.ne
+          (call $load (i64.add (local.get $block) (i64.add (local.get $from) (i64.extend_i32_u (local.get $i)))))
+          (i32.load8_u (i32.add (local.get $at) (local.get $i)))))
+        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+        (br $next)))
+      (local.set $from (i64.add (local.get $from) (i64.const 1)))
+      (br $start)))
+    (i32.const 0))
   (global $end (mut i32) (i32.const 131072))
   (func $add (param $byte i32)
     (i32.store8 (global.get $end) (local.get $byte))
