@@ -51,6 +51,12 @@ static const struct { const char *name; int params, results; } KERNEL_NAMES[KERN
 };
 
 typedef struct { uint8_t *data; size_t len; } bytes;
+typedef struct { const char **items; size_t count; } strings;
+typedef struct {
+  bytes buf;
+  size_t capacity, limit;
+  bool truncated;
+} capture;
 
 typedef struct plugin plugin;
 
@@ -92,8 +98,13 @@ typedef struct dependency {
 } dependency;
 
 struct plugin {
+  uint64_t id;
   cancel_handle *handle;
   bool started, wasi, wasi_output, metered;
+  strings argv, env_names, env_values;
+  bytes stdin_bytes;
+  bool capture_output;
+  capture out, err;
   uint64_t fuel, init_fuel, consumed;
   directory *paths;
   dependency *deps;
@@ -427,9 +438,45 @@ static wasmtime_error_t *tick(wasmtime_context_t *cx, void *data, uint64_t *delt
   return NULL;
 }
 
+// A write past the limit still succeeds. The caller can see which stream lost bytes.
+static ptrdiff_t capture_write(void *data, const unsigned char *src, size_t size) {
+  capture *s = data;
+  size_t available = s->limit - s->buf.len;
+  size_t n = size > available ? available : size;
+  size_t needed = s->buf.len + n;
+  if (needed > s->capacity) {
+    size_t cap = s->capacity ? 2 * s->capacity : 256;
+    if (cap < needed) cap = needed;
+    if (cap > s->limit) cap = s->limit;
+    uint8_t *buf = realloc(s->buf.data, cap);
+    if (!buf) return -ENOMEM;
+    s->buf.data = buf;
+    s->capacity = cap;
+  }
+  if (n) memcpy(s->buf.data + s->buf.len, src, n);
+  s->buf.len = needed;
+  if (n < size) s->truncated = true;
+  return (ptrdiff_t)size;
+}
+
 static bool link_wasi(plugin *p) {
   wasi_config_t *config = wasi_config_new();
-  if (p->wasi_output) {
+  if ((p->argv.count && !wasi_config_set_argv(config, p->argv.count, p->argv.items)) ||
+      (p->env_names.count && !wasi_config_set_env(config, p->env_names.count, p->env_names.items, p->env_values.items))) {
+    wasi_config_delete(config);
+    say(p, "invalid WASI arguments or environment");
+    return false;
+  }
+  if (p->stdin_bytes.len) {
+    // Wasmtime takes ownership. Keep the original for the next instance.
+    wasm_byte_vec_t input;
+    wasm_byte_vec_new(&input, p->stdin_bytes.len, (const char *)p->stdin_bytes.data);
+    wasi_config_set_stdin_bytes(config, &input);
+  }
+  if (p->capture_output) {
+    wasi_config_set_stdout_custom(config, capture_write, &p->out, NULL);
+    wasi_config_set_stderr_custom(config, capture_write, &p->err, NULL);
+  } else if (p->wasi_output) {
     wasi_config_inherit_stdout(config);
     wasi_config_inherit_stderr(config);
   }
@@ -815,6 +862,43 @@ plugin *extism_blood_new(int64_t max_pages, bool metered, uint64_t fuel, uint64_
   return NULL;
 }
 
+static bool append_string(strings *s, const uint8_t *data, size_t len) {
+  if (len && memchr(data, 0, len)) return false;
+  const char **items = realloc(s->items, (s->count + 1) * sizeof *items);
+  if (!items) return false;
+  s->items = items;
+  items[s->count] = text_of(data, len);
+  if (!items[s->count]) return false;
+  s->count++;
+  return true;
+}
+
+static void free_strings(strings s) {
+  for (size_t i = 0; i < s.count; i++) free((void *)s.items[i]);
+  free(s.items);
+}
+
+static bool copy_strings(strings *dest, strings src) {
+  for (size_t i = 0; i < src.count; i++) {
+    if (!append_string(dest, (const uint8_t *)src.items[i], strlen(src.items[i]))) return false;
+  }
+  return true;
+}
+
+bool extism_blood_wasi_arg(plugin *p, const uint8_t *arg, size_t len) {
+  return append_string(&p->argv, arg, len);
+}
+
+bool extism_blood_wasi_env(plugin *p, const uint8_t *key, size_t n, const uint8_t *value, size_t len) {
+  return n && !memchr(key, '=', n) && append_string(&p->env_names, key, n) && append_string(&p->env_values, value, len);
+}
+
+bool extism_blood_wasi_io(plugin *p, const uint8_t *input, size_t len, bool enabled, uint32_t limit) {
+  p->capture_output = enabled;
+  p->out.limit = p->err.limit = limit;
+  return !len || copy(&p->stdin_bytes, input, len);
+}
+
 bool extism_blood_preopen(plugin *p, const uint8_t *host, size_t hn, const uint8_t *guest, size_t gn) {
   if (!hn || !gn || memchr(host, 0, hn) || memchr(guest, 0, gn) || (hn == 3 && !memcmp(host, "ro:", 3))) return false;
   directory **tail = &p->paths;
@@ -890,6 +974,10 @@ plugin *extism_blood_duplicate(plugin *source) {
   p->init_fuel = source->init_fuel;
   p->wasi = source->wasi;
   p->wasi_output = source->wasi_output;
+  if (!copy_strings(&p->argv, source->argv) || !copy_strings(&p->env_names, source->env_names) ||
+      !copy_strings(&p->env_values, source->env_values) ||
+      !extism_blood_wasi_io(p, source->stdin_bytes.data, source->stdin_bytes.len,
+                            source->capture_output, (uint32_t)source->out.limit)) goto fail;
   for (directory *d = source->paths; d; d = d->next) {
     if (!extism_blood_preopen(p, (const uint8_t *)d->host, strlen(d->host), (const uint8_t *)d->guest, strlen(d->guest))) goto fail;
   }
@@ -1013,6 +1101,8 @@ bool extism_blood_compile(plugin *p, const uint8_t *name, size_t n, const uint8_
 }
 
 bool extism_blood_load(plugin *p) {
+  static atomic_uint_fast64_t next_id = 1;
+  p->id = atomic_fetch_add_explicit(&next_id, 1, memory_order_relaxed);
   p->handle = calloc(1, sizeof *p->handle);
   if (!p->handle) { say(p, "out of memory"); return false; }
   atomic_init(&p->handle->refs, 1);
@@ -1065,8 +1155,15 @@ bool extism_blood_has(plugin *p, const uint8_t *name, size_t len) {
   return type != NULL;
 }
 
-int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, const uint8_t *input, size_t input_len,
-                           uint64_t timeout_ms) {
+uint64_t extism_blood_id(plugin *p) { return p->id; }
+bool extism_blood_has_wasi(plugin *p) { return p->wasi; }
+bool extism_blood_truncated(plugin *p, bool error_stream) {
+  return error_stream ? p->err.truncated : p->out.truncated;
+}
+
+static void clear_result(plugin *p) {
+  p->out.buf.len = p->err.buf.len = 0;
+  p->out.truncated = p->err.truncated = false;
   clear(&p->output);
   clear(&p->error);
   p->consumed = 0;
@@ -1074,6 +1171,16 @@ int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, cons
   p->trap = -1;
   p->stop = GO_ON;
   p->deadline = 0;
+}
+
+void extism_blood_reset(plugin *p) {
+  end_life(p);
+  clear_result(p);
+}
+
+int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, const uint8_t *input, size_t input_len,
+                           uint64_t timeout_ms) {
+  clear_result(p);
   if (timeout_ms) {
     uint64_t now = now_ns();
     p->deadline = timeout_ms > (UINT64_MAX - now) / 1000000u ? 0 : now + timeout_ms * 1000000u;
@@ -1116,13 +1223,16 @@ static uint64_t give(const void *from, size_t len, uint8_t *out, size_t cap) {
   return len;
 }
 
-// 0 is the output, 1 the error, 2 the name of the host function, and 3 its module.
+// The last two selectors read the WASI streams independently of the Extism result.
 uint64_t extism_blood_text(plugin *p, uint32_t which, uint8_t *out, size_t cap) {
   switch (which) {
     case 0: return give(p->output.data, p->output.len, out, cap);
     case 1: return give(p->error.data, p->error.len, out, cap);
     case 2: return p->called ? give(p->called->name, strlen(p->called->name), out, cap) : 0;
-    default: return p->called ? give(p->called->module, strlen(p->called->module), out, cap) : 0;
+    case 3: return p->called ? give(p->called->module, strlen(p->called->module), out, cap) : 0;
+    case 4: return give(p->out.buf.data, p->out.buf.len, out, cap);
+    case 5: return give(p->err.buf.data, p->err.buf.len, out, cap);
+    default: return 0;
   }
 }
 
@@ -1188,6 +1298,12 @@ void extism_blood_close(plugin *p) {
     free(d);
   }
   end_life(p);
+  free_strings(p->argv);
+  free_strings(p->env_names);
+  free_strings(p->env_values);
+  clear(&p->stdin_bytes);
+  clear(&p->out.buf);
+  clear(&p->err.buf);
   if (p->module) wasmtime_module_delete(p->module);
   if (p->kernel) wasmtime_module_delete(p->kernel);
   if (p->checker) wasmtime_module_delete(p->checker);

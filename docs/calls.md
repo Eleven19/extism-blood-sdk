@@ -75,3 +75,13 @@ notebook stay.](pictures/after-failure.svg)
 - After `Plugin`, `NoFunction`, `BadSignature` and `BadOutput`, the plug-in came to its normal end. It keeps its memory. A command or a WASI exit always ends the instance.
 - After all others, it stopped in the middle of its work, and its memory can be damaged. The next call starts a new
   instance. The config and the variables stay.
+
+## Reset a plug-in
+
+The development version adds [`plugin.reset()`](reference.md#pluginreset).
+It clears guest memory, Extism variables, captured streams and the last HTTP response data. It keeps the config,
+permissions, host functions and cancellation handle. It does not undo changes to files or other external services.
+The next call initializes the guest again. The [gate example](wasi-streams.md) shows what happens to standard input.
+
+Use [`plugin.id()`](reference.md#pluginid) to identify the open plug-in in your logs. Two instances of the same
+compiled module have different IDs. The ID stays the same after a reset. It is local to your process.

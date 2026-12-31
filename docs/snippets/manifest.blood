@@ -26,6 +26,13 @@ fn with_files(module: str, folder: str) -> extism.Manifest needs { std.sys.Fs } 
         .with_timeout_ms(2_000)
 }
 
+/// Use separate folders for the passenger list and the tickets.
+fn ticket_folders(move m: extism.Manifest, names: str, tickets: str) -> extism.Manifest {
+    m.with_wasi()
+        .with_allowed_path("ro:$names", "/names")
+        .with_allowed_path(tickets, "/tickets")
+}
+
 /// The limits for a plug-in that somebody else wrote.
 fn untrusted(move module: Vec<u8>, sha256: str) -> extism.Manifest {
     extism.Manifest.new(move module)

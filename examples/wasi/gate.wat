@@ -1,0 +1,41 @@
+;; A WASI reactor for the guide. Its host gives it one argument, one environment
+;; variable and two four-byte records on stdin. No files or native tools are needed.
+(module
+  (import "wasi_snapshot_preview1" "args_sizes_get" (func $args (param i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "args_get" (func $argv (param i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "environ_sizes_get" (func $env (param i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "environ_get" (func $vars (param i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_read" (func $read (param i32 i32 i32 i32) (result i32)))
+  (import "wasi_snapshot_preview1" "fd_write" (func $write (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (global $label (mut i32) (i32.const 0))
+  (global $gate (mut i32) (i32.const 0))
+  (data (i32.const 32) " ")
+
+  ;; The SDK calls this once for each new instance. Keep the strings without the final NUL.
+  (func (export "_initialize")
+    (if (call $args (i32.const 0) (i32.const 4)) (then unreachable))
+    (if (i32.ne (i32.load (i32.const 0)) (i32.const 1)) (then unreachable))
+    (if (i32.gt_u (i32.load (i32.const 4)) (i32.const 128)) (then unreachable))
+    (global.set $label (i32.sub (i32.load (i32.const 4)) (i32.const 1)))
+    (if (call $argv (i32.const 16) (i32.const 128)) (then unreachable))
+    (if (call $env (i32.const 0) (i32.const 4)) (then unreachable))
+    (if (i32.ne (i32.load (i32.const 0)) (i32.const 1)) (then unreachable))
+    (global.set $gate (i32.sub (i32.load (i32.const 4)) (i32.const 1)))
+    (if (call $vars (i32.const 16) (i32.const 256)) (then unreachable)))
+
+  (func $send (param $fd i32) (param $ptr i32) (param $len i32)
+    (i32.store (i32.const 0) (local.get $ptr))
+    (i32.store (i32.const 4) (local.get $len))
+    (if (call $write (local.get $fd) (i32.const 0) (i32.const 1) (i32.const 8)) (then unreachable))
+    (if (i32.ne (i32.load (i32.const 8)) (local.get $len)) (then unreachable)))
+
+  (func (export "board")
+    (i32.store (i32.const 0) (i32.const 64))
+    (i32.store (i32.const 4) (i32.const 4))
+    (if (call $read (i32.const 0) (i32.const 0) (i32.const 1) (i32.const 8)) (then unreachable))
+    (if (i32.ne (i32.load (i32.const 8)) (i32.const 4)) (then unreachable))
+    (call $send (i32.const 1) (i32.const 128) (global.get $label))
+    (call $send (i32.const 1) (i32.const 32) (i32.const 1))
+    (call $send (i32.const 1) (i32.const 64) (i32.const 4))
+    (call $send (i32.const 2) (i32.const 256) (global.get $gate))))

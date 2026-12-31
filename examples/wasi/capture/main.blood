@@ -1,0 +1,29 @@
+namespace wasi_capture
+
+/// Give the gate two names. Reset it before the third call.
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let manifest = extism.Manifest.file("examples/wasi/gate.wat")?
+            .with_wasi_args(["Board"])
+            .with_wasi_env("GATE", "7")
+            .with_wasi_stdin(std.bytes.of_str("Ada\nBen\n"))
+            .with_wasi_capture_limit(128)
+            .with_fuel(10_000_000)
+            .with_max_pages(256)
+            .with_timeout_ms(2_000)
+        let gate = extism.Plugin.open(move manifest, [])?
+        defer extism.Plugin.close(move gate)
+        for i in 0..3 {
+            if i == 2 { gate.reset() }
+            let _ = gate.call("board", [])?
+            let output = gate.wasi_output()
+            if output.stdout_truncated || output.stderr_truncated {
+                std.sys.Stdio.eprintln("The gate sent too much data")
+                return
+            }
+            let pass = std.text.from_utf8_lossy(output.stdout)
+            let detail = std.text.from_utf8_lossy(output.stderr)
+            std.sys.Stdio.write_out("[$detail] $pass")?
+        }
+    }
+}

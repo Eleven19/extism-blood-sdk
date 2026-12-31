@@ -14,6 +14,7 @@ Set limits on the time and memory that a plug-in can use.
 | `with_max_pages` | No limit. A usual, 32-bit memory ends at 4 GiB | The plug-in gets no more memory |
 | `with_max_var_bytes` | 1 MiB | `CallError.VarsFull` |
 | `with_max_http_response_bytes` | 50 MiB | `CallError.Http` |
+| [`with_wasi_capture_limit`](wasi-streams.md#read-the-two-output-streams) | Capture off, or 1 MiB per stream with `with_wasi_capture()` | Further bytes are discarded and the stream is marked as truncated |
 | `with_allowed_host` | No host | `CallError.HttpNotAllowed` |
 
 ![The host calls a plug-in behind the wall in a room with a ceiling for with_max_pages and a clock for with_timeout_ms. The

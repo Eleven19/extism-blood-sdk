@@ -15,6 +15,11 @@ test "has the public items of both packages" {
             assert text.contains("\n### `$name`\n")
         }
         assert !text.contains("priv ")
+        for name in ["Plugin.id", "Plugin.reset", "Plugin.has_wasi", "Plugin.wasi_output", "WasiOutput",
+                     "Manifest.with_wasi_args", "Manifest.with_wasi_env", "Manifest.with_wasi_stdin",
+                     "Manifest.with_wasi_capture", "Manifest.with_wasi_capture_limit"] {
+            assert text.contains("\n### `$name`\n")
+        }
     }
 }
 

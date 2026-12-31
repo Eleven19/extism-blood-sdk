@@ -2,6 +2,21 @@ namespace extism
 
 priv fn env() -> Manifest { Manifest.new(std.bytes.of_str(ENV)) }
 
+test "reset clears variables and preserves config and identity" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(env().with_config("k", "original"), [])?
+        defer Plugin.close(move p)
+        let id = p.id()
+        assert !p.has_wasi()
+        p.call("set", std.bytes.of_str("kone"))?
+        assert p.call_text("get", "k")? == "one"
+        p.reset()
+        assert p.id() == id
+        assert p.call_text("get", "k")? == ""
+        assert p.call_text("config", "k")? == "original"
+    }
+}
+
 test "gives the config" {
     provide { Live, std.Log.Null } {
         let p = Plugin.open(env().with_config("a", "1").with_config("empty", ""), [])?

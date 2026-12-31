@@ -48,6 +48,9 @@ of `Plugin.call`. Standard input stays closed.
 ![A guest writes Hello! in both cases. The with_wasi option discards the output. The with_wasi_output option sends
 the message to the host’s terminal. Both settings require separate permission for folder access.](pictures/wasi-output.svg)
 
+The [reactor guide](wasi-streams.md) shows how to supply arguments, environment variables and input bytes,
+and how to capture the two output streams separately. These options require the development version.
+
 This example gives the plug-in read access to one folder and its contents. The plug-in sees it as `/data`.
 
 ```blood docs/snippets/manifest.blood#with_files

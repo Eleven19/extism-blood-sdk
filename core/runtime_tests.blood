@@ -95,6 +95,9 @@ test "compiled instances share code and keep separate memories" {
         let next: Result<str, CallError> = try a.call_text("count", "")
         let other: Result<str, CallError> = try b.call_text("count", "")
         assert first == other && first != next
+        a.reset()
+        let restart: Result<str, CallError> = try a.call_text("count", "")
+        assert restart == first
         assert a.fuel_consumed() == .None
     }
 }
