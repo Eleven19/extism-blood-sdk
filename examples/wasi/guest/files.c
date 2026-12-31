@@ -1,14 +1,16 @@
 // The host gives this command at most one folder. WASI assigns it descriptor 3.
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdint.h>
 
 #define WASI(name) __attribute__((import_module("wasi_snapshot_preview1"), import_name(#name)))
+// Use the wasm32 type directly. The host's stdint.h can require its own C library.
+typedef unsigned long long wasi_rights;
+_Static_assert(sizeof(wasi_rights) == 8, "WASI rights must be 64 bits");
 typedef struct { const void *data; size_t len; } buffer;
 enum { DOCK = 3, CREATE = 1, EXCLUSIVE = 4, READ = 2, WRITE = 64 };
 
 WASI(path_open) int open_at(int dir, int lookup, const char *name, size_t len, int flags,
-                            uint64_t rights, uint64_t inherited, int fd_flags, int *fd);
+                            wasi_rights rights, wasi_rights inherited, int fd_flags, int *fd);
 WASI(fd_read) int read_file(int fd, const buffer *buffers, size_t count, size_t *used);
 WASI(fd_write) int write_file(int fd, const buffer *buffers, size_t count, size_t *used);
 WASI(fd_close) int close_file(int fd);
