@@ -1,0 +1,60 @@
+/// Compare four ways to run the same four-byte echo request.
+namespace host_bench
+
+priv fn echo() -> extism.Manifest {
+    extism.Manifest.new(std.bytes.of_str(r#"(module
+      (import "extism:host/env" "input_offset" (func $in (result i64)))
+      (import "extism:host/env" "input_length" (func $len (result i64)))
+      (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+      (func (export "echo") (call $out (call $in) (call $len))))"#))
+}
+
+priv fn request(mut p: extism.Plugin)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.CallError }
+{
+    assert p.call_text("echo", "boat")? == "boat"
+}
+
+// Time the complete request, including cleanup. Keep setup and reporting outside the sample.
+priv fn measure(name: str, count: u64, run: () -> () fails E)
+    needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, E }
+{
+    for _ in 0..5 { run()? }
+    let samples: Vec<u64> = []
+    for _ in 0..count {
+        let start = std.sys.Clock.now()
+        run()?
+        samples.push(std.sys.Clock.now() - start)
+    }
+    samples.sort()
+    let median = samples[count / 2]
+    let p95 = samples[(count * 95 + 99) / 100 - 1]
+    std.sys.Stdio.write_out("$name,$count,$median,$p95\n")?
+}
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError, extism.PoolError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        std.sys.Stdio.write_out("case,samples,median_ns,p95_ns\n")?
+        measure("open", 51, { =>
+            let p = extism.Plugin.open(echo(), [])?
+            defer extism.Plugin.close(move p)
+            request(mut p)?
+        })?
+        let code = extism.CompiledPlugin.new(echo())?
+        defer extism.CompiledPlugin.close(move code)
+        measure("instantiate", 201, { =>
+            let p = code.instantiate([])?
+            defer extism.Plugin.close(move p)
+            request(mut p)?
+        })?
+        let pool = extism.PluginPool.new(code, [], 1)?
+        defer extism.PluginPool.close(move pool)
+        let token = pool.token()
+        measure("pool", 201, { =>
+            token.try_with({ mut p => request(mut p)? })?
+        })?
+        let warm = code.instantiate([])?
+        defer extism.Plugin.close(move warm)
+        measure("warm_call", 1001, { => request(mut warm)? })?
+    }
+}

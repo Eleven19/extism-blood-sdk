@@ -1,0 +1,69 @@
+/// Run independent requests on a fixed number of plug-ins.
+namespace extism
+
+/// The pool could not start a request.
+@derive(Copy, Eq, Show)
+pub enum PoolError {
+    /// All instances are in use. The caller can retry later.
+    Busy
+}
+
+/// A fixed set of open plug-ins. Each has a worker thread and shares the compiled modules.
+pub linear struct PluginPool {
+    priv idle: std.sync.Channel<Plugin>
+    priv size: u64
+}
+
+/// Opens `size` instances with the same host functions. You can then close the compiled plug-in.
+pub fn PluginPool.new(code: CompiledPlugin, functions: [HostFn], size: u64) -> PluginPool
+    needs { Wasmtime } fails { LoadError }
+{
+    if size == 0 { fail LoadError.BadManifest { message: "a pool needs at least one plug-in" } }
+    let pool = PluginPool { idle: std.sync.Channel.new<Plugin>(size), size }
+    errdefer PluginPool.close(move pool)
+    for _ in 0..size {
+        let p = code.instantiate(functions.to_vec())?
+        pool.token().put_back(move p)
+    }
+    pool
+}
+
+/// The number of plug-ins in the pool.
+pub fn PluginPool.capacity(pool: PluginPool) -> u64 { pool.size }
+
+/// A reference to a pool that scoped tasks can share. The owner closes the pool after the tasks finish.
+@derive(Copy)
+pub struct PoolToken {
+    priv idle: view std.sync.Channel<Plugin>
+}
+
+/// Lends access to the pool without transferring ownership.
+pub fn PluginPool.token(pool: PluginPool) -> PoolToken { PoolToken { idle: pool.idle } }
+
+/// Borrows an idle plug-in for one request. If none is available, fails with [[PoolError]] immediately.
+/// On success or failure, resets the plug-in before the next request. Keep cancellation handles inside the request.
+pub fn PoolToken.try_with<T: std.Storable>(pool: PoolToken, run: (mut Plugin) -> T fails E) -> T
+    needs { Wasmtime } fails { PoolError, E }
+{
+    let .Ok(p) = pool.idle.try_recv() else { fail PoolError.Busy }
+    defer {
+        p.reset()
+        pool.put_back(move p)
+    }
+    run(mut p)?
+}
+
+priv fn PoolToken.put_back(pool: PoolToken, move p: Plugin) needs { Wasmtime } {
+    // Each borrowed instance leaves one free slot. Only the owner can close the pool.
+    match pool.idle.try_send(move p) {
+        .Ok(_) => ()
+        .Err(.Full { item }) => { item.close(); assert false }
+        .Err(.Closed { item }) => { item.close(); assert false }
+    }
+}
+
+/// Closes every instance and releases its worker thread.
+pub fn PluginPool.close(move pool: PluginPool) needs { Wasmtime } {
+    let PluginPool { idle, .. } = move pool
+    std.sync.Channel.close_drain(move idle) { move p => Plugin.close(move p) }
+}

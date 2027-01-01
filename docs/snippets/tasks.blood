@@ -30,3 +30,24 @@ fn count_both(module: Vec<u8>, one: str, two: str) -> (str, str)
         (counts.0?, counts.1?)
     }
 }
+
+/// Run one request and copy its measurements before the pool clears them.
+fn counted(token: extism.PoolToken, text: str) -> (str, Option<extism.CallStats>)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.PoolError, extism.CallError }
+{
+    token.try_with({ mut p =>
+        let answer = p.call_text("count_vowels", text)?
+        (answer, p.last_call())
+    })?
+}
+
+/// Run a batch on a pool dedicated to this job. Keep the two kinds of failure separate.
+fn count_batch(pool: extism.PluginPool, words: [str])
+    -> Vec<Result<Result<str, extism.CallError>, extism.PoolError>>
+    needs { extism.Wasmtime, extism.Http, std.Log, std.tasks.Tasks }
+{
+    let token = pool.token()
+    std.tasks.for_n_bounded(words.len(), pool.capacity(), { i =>
+        try token.try_with({ mut p => try p.call_text("count_vowels", words[i]) })
+    })
+}

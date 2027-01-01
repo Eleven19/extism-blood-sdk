@@ -1,0 +1,115 @@
+namespace extism
+
+test "pool refuses zero capacity and missing host functions" {
+    provide { Live } {
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(SHOUT)))?
+        defer CompiledPlugin.close(move code)
+        for size in [0u64, 1u64] {
+            let bad = PluginPool.new(code, [], size) catch {
+                LoadError.BadManifest { .. } => { assert size == 0; continue }
+                LoadError.Invalid { .. } => { assert size == 1; continue }
+                _ => ?
+            }
+            bad.close()
+            assert false
+        }
+    }
+}
+
+test "pool lets each caller supply a closure and read measurements" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(SHOUT)).with_fuel(100_000))?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [HostFn.block("shout")], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        for name in ["Ada", "Ben"] {
+            let result = token.try_with({ mut p =>
+                assert p.last_call() == .None
+                let data = p.call_with("run", [], { _call => name.clone() })?
+                (std.text.from_utf8_lossy(data), p.last_call())
+            })?
+            assert result.0 == name
+            let .Some(stats) = result.1 else { assert false; return }
+            assert stats.memory_bytes == .None
+            assert (stats.fuel_consumed ?? 0) > 0
+        }
+    }
+}
+
+test "pool returns Busy without waiting and preserves a request's state only until it ends" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(env().with_config("name", "Ada"))?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        assert pool.capacity() == 1
+        let id = token.try_with({ mut p =>
+            let nested: Result<u64, PoolError> = try token.try_with({ mut other => other.id() })
+            assert nested == Result.Err(PoolError.Busy)
+            let _ = p.call_text("set", "kvalue")?
+            assert p.call_text("get", "k")? == "value"
+            p.id()
+        })?
+        token.try_with({ mut p =>
+            assert p.id() == id
+            assert p.call_text("get", "k")? == ""
+            assert p.call_text("config", "name")? == "Ada"
+        })?
+    }
+}
+
+test "pool returns a plug-in after the closure fails" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(edge())?
+        let pool = PluginPool.new(code, [], 1) catch { error => { code.close(); fail error } }
+        code.close()
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        let failed = token.try_with({ mut p => p.call_text("dirty", "")? }) catch {
+            CallError.Trap { .. } => "trapped"
+            _ => ?
+        }
+        assert failed == "trapped"
+        assert token.try_with({ mut p => p.call_text("echo", "ready")? })? == "ready"
+    }
+}
+
+test "pool gives two tasks separate plug-ins" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks } {
+        let code = CompiledPlugin.new(edge())?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 2)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        token.try_with({ mut a =>
+            scope {
+                let second = fork { try token.try_with({ mut b => (b.id(), try b.call_text("echo", "Ben")) }) }
+                let first = try a.call_text("echo", "Ada")
+                let other = second.join_ok()?
+                assert first? == "Ada" && other.1? == "Ben" && a.id() != other.0
+            }
+        })?
+    }
+}
+
+test "pool keeps successive requests separate across a batch of tasks" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks } {
+        let code = CompiledPlugin.new(env())?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 4)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        let answers = std.tasks.for_n_bounded(128, pool.capacity(), { i =>
+            try token.try_with({ mut p =>
+                let before = try p.call_text("get", "k")
+                let write = try p.call_text("set", "k$i")
+                let after = try p.call_text("get", "k")
+                before == Result.Ok("") && write is .Ok(_) && after == Result.Ok("$i")
+            })
+        })
+        assert answers.len() == 128
+        for result in answers { assert result == Result.Ok(true) }
+    }
+}

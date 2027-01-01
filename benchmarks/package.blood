@@ -1,0 +1,6 @@
+/// Benchmarks for the native host SDK.
+Package {
+    name: "host_bench"
+    entry: "host_bench.main"
+    deps: [Dep { name: "extism", caps: [.Fs], allow_ffi: true }]
+}

@@ -138,6 +138,8 @@ struct plugin {
   // The call.
   char *function;
   bytes input;
+  uint64_t started_ns, elapsed_ns;
+  bool has_call;
   uint64_t deadline; // in ns, or 0
   int stop;
 
@@ -319,6 +321,7 @@ static int give_to_worker(plugin *p) {
   }
   int event = p->event;
   lock_release(p);
+  if (event != HOST_CALL) p->elapsed_ns = now_ns() - p->started_ns;
   return event;
 }
 
@@ -1157,11 +1160,28 @@ bool extism_blood_has(plugin *p, const uint8_t *name, size_t len) {
 
 uint64_t extism_blood_id(plugin *p) { return p->id; }
 bool extism_blood_has_wasi(plugin *p) { return p->wasi; }
+
+// Only inspect memory on request, while the worker waits between calls.
+// UINT64_MAX distinguishes a missing export from a memory with zero pages.
+bool extism_blood_stats(plugin *p, uint64_t *elapsed_ns, uint64_t *memory_bytes) {
+  if (!p->has_call) return false;
+  *elapsed_ns = p->elapsed_ns;
+  *memory_bytes = UINT64_MAX;
+  wasmtime_extern_t item;
+  if (p->has_instance && wasmtime_instance_export_get(p->cx, &p->instance, "memory", 6, &item)) {
+    if (item.kind == WASMTIME_EXTERN_MEMORY) *memory_bytes = wasmtime_memory_data_size(p->cx, &item.of.memory);
+    wasmtime_extern_delete(&item);
+  }
+  return true;
+}
+
 bool extism_blood_truncated(plugin *p, bool error_stream) {
   return error_stream ? p->err.truncated : p->out.truncated;
 }
 
 static void clear_result(plugin *p) {
+  p->has_call = false;
+  p->elapsed_ns = 0;
   p->out.buf.len = p->err.buf.len = 0;
   p->out.truncated = p->err.truncated = false;
   clear(&p->output);
@@ -1181,16 +1201,22 @@ void extism_blood_reset(plugin *p) {
 int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, const uint8_t *input, size_t input_len,
                            uint64_t timeout_ms) {
   clear_result(p);
+  p->has_call = true;
+  p->started_ns = now_ns();
   if (timeout_ms) {
-    uint64_t now = now_ns();
+    uint64_t now = p->started_ns;
     p->deadline = timeout_ms > (UINT64_MAX - now) / 1000000u ? 0 : now + timeout_ms * 1000000u;
   }
   free(p->function);
   p->function = text_of(name, name_len);
   // A name with a 0 in it would become a different name.
-  if (p->function && strlen(p->function) != name_len) return p->event = NO_FUNCTION;
+  if (p->function && strlen(p->function) != name_len) {
+    p->elapsed_ns = now_ns() - p->started_ns;
+    return p->event = NO_FUNCTION;
+  }
   if (!p->function || !copy(&p->input, input, input_len)) {
     say(p, "out of memory");
+    p->elapsed_ns = now_ns() - p->started_ns;
     return p->event = TRAP;
   }
   atomic_store(&p->handle->state, RUNNING);

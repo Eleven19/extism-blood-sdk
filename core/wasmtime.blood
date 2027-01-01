@@ -22,6 +22,7 @@ pub shareable extern service Wasmtime {
     priv fn truncated(p: Raw, error_stream: bool) -> bool = "extism_blood_truncated"
     priv fn has_wasi(p: Raw) -> bool = "extism_blood_has_wasi"
     priv fn id(p: Raw) -> u64 = "extism_blood_id"
+    priv fn stats(p: Raw, mut elapsed_ns: u64, mut memory_bytes: u64) -> bool = "extism_blood_stats"
     priv fn reset(p: Raw) = "extism_blood_reset"
     priv fn compile(p: Raw, name: [u8], wasm: [u8]) -> bool = "extism_blood_compile"
     priv fn duplicate(p: Raw) -> Option<Raw> = "extism_blood_duplicate"

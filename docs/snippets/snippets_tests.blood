@@ -116,3 +116,32 @@ test "counts at the same time" {
         assert count_both(std.bytes.of_str(PLUGIN), "tea", "coffee")? == ("2", "3")
     }
 }
+
+test "reads call statistics inside a pool request" {
+    provide { std.Log.Null, extism.Live } {
+        let manifest = extism.Manifest.new(std.bytes.of_str(PLUGIN)).with_fuel(100_000)
+        let code = extism.CompiledPlugin.new(move manifest)?
+        defer extism.CompiledPlugin.close(move code)
+        let pool = extism.PluginPool.new(code, [], 2)?
+        defer extism.PluginPool.close(move pool)
+        let token = pool.token()
+        let (answer, stats) = counted(token, "coffee")?
+        assert answer == "3"
+        let .Some(sample) = stats else { assert false; return }
+        assert (sample.fuel_consumed ?? 0) > 0
+    }
+}
+
+test "a batch uses at most the number of workers in the pool" {
+    provide { std.Log.Null, extism.Live, std.tasks.PoolTasks } {
+        let code = extism.CompiledPlugin.new(extism.Manifest.new(std.bytes.of_str(PLUGIN)))?
+        defer extism.CompiledPlugin.close(move code)
+        let pool = extism.PluginPool.new(code, [], 2)?
+        defer extism.PluginPool.close(move pool)
+        let counts = count_batch(pool, ["tea", "coffee", "Ada", "xyz", "audio"])
+        assert counts.len() == 5
+        // The test module counts only lowercase vowels.
+        let expected = ["2", "3", "1", "0", "4"]
+        for i in 0..counts.len() { assert counts[i] == Result.Ok(Result.Ok(expected[i].clone())) }
+    }
+}

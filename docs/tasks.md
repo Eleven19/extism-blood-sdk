@@ -35,6 +35,66 @@ let second = code.instantiate([])?
 defer extism.Plugin.close(move second)
 ```
 
+## Limit concurrent requests with a pool
+
+The pool and call measurements in this section require the development version after 0.3.0.
+Use a pool when each request needs a fresh guest but you want to reuse the compiled code and worker threads.
+For a session that must keep guest memory between requests, use one dedicated plug-in.
+
+[`PluginPool.new`](reference.md#pluginpoolnew) takes compiled code, a list of host functions and the number
+of workers. Each worker has a plug-in of its own. Start with a small number and set the [limits](limits.md)
+on the manifest before compilation. A size of zero is an error.
+
+```blood docs/snippets/tasks.blood#counted
+```
+
+Here is a test with a pool of two workers. The test module `PLUGIN` exports `count_vowels`.
+
+```blood docs/snippets/snippets_tests.blood#reads call statistics inside a pool request
+```
+
+Pass the token to each scoped task. The owner keeps the pool open until all tasks finish.
+[`try_with`](reference.md#pooltokentry_with) takes an idle worker. If all workers are in use, it returns
+`PoolError.Busy` immediately. Let the caller retry later or put the request in a bounded queue.
+
+The closure can make several calls to the same plug-in. Before it returns the worker, the pool
+[resets the plug-in](calls.md#reset-a-plug-in), even when the closure fails. The next request gets fresh
+memory, variables and WASI input. The config, folder permissions and plug-in ID stay the same.
+Changes to files and external services remain. Keep cancellation handles inside the request that created them.
+
+## Run a batch
+
+Give the batch a pool of its own. Use `std.tasks.PoolTasks` and limit the number of tasks to the
+capacity of the pool. The results stay in input order. The outer result tells you if the request
+got a worker. The inner result tells you if the call succeeded.
+
+```blood docs/snippets/tasks.blood#count_batch
+```
+
+## Measure a call
+
+Read [`last_call()`](reference.md#pluginlast_call) inside the closure. It has no value before the first call
+or after a reset. Each call replaces the previous measurement, including a failed call.
+
+| Field | Meaning |
+| --- | --- |
+| `plugin_id` | Identifies this worker's open plug-in in the process |
+| `elapsed_ns` | Time in the runtime, including guest initialization and host functions, in nanoseconds |
+| `fuel_consumed` | Call fuel, excluding initialization. Absent when fuel is off |
+| `memory_bytes` | Size of the main module's memory named `memory`, if exported. Other memories and host allocations are excluded |
+
+To compare the cost of the four ways to call a plug-in, run this command from the repository root.
+
+```sh
+blood run --release host_bench.main
+```
+
+The benchmark checks the same four-byte echo reply each time. It skips five warm-up requests per case
+and prints the median and 95th percentile in nanoseconds. It measures one request at a time.
+`open` includes compilation, `instantiate` reuses the compiled code, `pool` also reuses a worker and
+`warm_call` also keeps guest state. The first three cases include cleanup. Use the same machine and
+build settings to compare runs.
+
 ## Stop a call
 
 Get a handle before the call and lend its token to a scoped task.
