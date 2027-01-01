@@ -4,6 +4,18 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A host function can return up to 16 values. Use `HostFn.more_results` and `Plugin.call_with_results`.
+
+### Changed
+
+- The SDK, examples and documentation site now use Blood 0.0.30.
+
+### Fixed
+
+- The marketplace example finds its plug-ins when the path to the plan uses Windows backslashes.
+
 ## [0.4.0] - 2027-01-01
 
 This release is for Blood 0.0.28 on Linux x86-64, macOS arm64 and Windows x86-64.

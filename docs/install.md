@@ -1,7 +1,13 @@
 # Install
 
-The SDK works on Linux x86-64, macOS with an Apple chip, and Windows x86-64. Each version is for one version of Blood, now
-0.0.28.
+The SDK works on Linux x86-64, macOS with an Apple chip, and Windows x86-64.
+
+## Select Blood
+
+Use [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30). The SDK workspace and the documentation
+site select this version automatically when you have it installed. To use the same version in your program,
+set `toolchain: "0.0.30"` in your workspace or in the root `package.blood` for a single package.
+If you change the toolchain of an existing project, run `blood pkg lock` and check the changes in `package.lock`.
 
 ## Install LLVM
 

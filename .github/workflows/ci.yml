@@ -18,8 +18,8 @@ env:
   # Not 1.6.3: its Linux x86-64 binary crashes at the start (extism/cli#115).
   EXTISM_CLI: 1.6.2
   LIBEXTISM_VERSION: 1.42.0
-  # The commit of Blood v0.0.28. The installer checks the SHA-256 of what it downloads.
-  BLOOD_INSTALLER: c3b7430d145ebedb7248e0b92a86780d14c8c211
+  # The commit of Blood v0.0.30. The installer checks the SHA-256 of what it downloads.
+  BLOOD_INSTALLER: c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
   # Prevent Git Bash on Windows from rewriting URL paths such as `--base /extism-blood-sdk`.
   MSYS_NO_PATHCONV: "1"
 

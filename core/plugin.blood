@@ -224,6 +224,27 @@ pub fn Plugin.call_with<R: Reply + std.Storable>(
     needs { Wasmtime, Http, std.Log } fails { CallError, E }
 {
     let raw = p.raw
+    drive(mut p, name, input, { f, call =>
+        let value = Reply.value(host(call)?)
+        if value is .None { reply(raw, f, [])? } else { reply(raw, f, [move value])? }
+    })?
+}
+
+/// As [[Plugin.call_with]], with a list of results for each host function.
+/// Return the values in declaration order. Return an empty list for a function without results.
+pub fn Plugin.call_with_results(
+    mut p: Plugin, name: str, input: [u8], host: (HostCall) -> Vec<Value> fails E
+) -> Vec<u8>
+    needs { Wasmtime, Http, std.Log } fails { CallError, E }
+{
+    let raw = p.raw
+    drive(mut p, name, input, { f, call => reply(raw, f, host(call)?)? })?
+}
+
+priv fn drive(mut p: Plugin, name: str, input: [u8], host: (HostFn, HostCall) -> i32 fails E) -> Vec<u8>
+    needs { Wasmtime, Http, std.Log } fails { CallError, E }
+{
+    let raw = p.raw
     errdefer Wasmtime.abort(raw)
     let event = Wasmtime.start(raw, std.bytes.of_str(name), input, p.state.timeout_ms)
     while event == HOST_CALL {
@@ -236,8 +257,7 @@ pub fn Plugin.call_with<R: Reply + std.Storable>(
         let f = p.functions.find({ f => f.name == called && f.module == module }) ?? {
             fail CallError.BadReply { name: called }
         }
-        let answer = host(HostCall { module, name: called, args: read_args(raw, f) })?
-        event = reply(raw, f, Reply.value(move answer))?
+        event = host(f, HostCall { module, name: called, args: read_args(raw, f) })?
     }
     finish(raw, event, name, p.state.timeout_ms)?
 }

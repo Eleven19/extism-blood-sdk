@@ -16,6 +16,28 @@ test "returns its input" {
     }
 }
 
+test "returns a seat number and a name" {
+    let guest = r#"(module
+      (import "extism:host/user" "seat" (func $seat (result i32 i64)))
+      (import "extism:host/env" "length" (func $len (param i64) (result i64)))
+      (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+      (func (export "board") (local $name i64)
+        call $seat local.set $name
+        i32.const 7 i32.ne if unreachable end
+        local.get $name local.get $name call $len call $out))"#
+    provide { extism.Live, std.Log.Null } {
+        let seat = extism.HostFn {
+            name: "seat", params: [], result: .Some(.I32), more_results: [.Block]
+        }
+        let p = extism.Plugin.open(extism.Manifest.new(std.bytes.of_str(guest)), [move seat])?
+        defer extism.Plugin.close(move p)
+        let output = p.call_with_results("board", [], { _ =>
+            [extism.Value.I32 { v: 7 }, extism.Reply.value("Ada")]
+        })?
+        assert std.text.from_utf8(output)? == "Ada"
+    }
+}
+
 test "uses one plug-in for many calls" {
     provide { std.Log.Null, extism.Live } {
         let p = plugin()?

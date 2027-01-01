@@ -90,7 +90,7 @@ Package {
     name: "hello"
     version: "0.1.0"
     entry: "hello.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     deps: [
         Dep { name: "extism", source: .Git { url: "https://github.com/Eleven19/extism-blood-sdk.git", tag: "v{version}", path: "core" }, caps: [.Fs], allow_ffi: true }
         Dep { name: "extism.http", source: .Git { url: "https://github.com/Eleven19/extism-blood-sdk.git", tag: "v{version}", path: "http" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }

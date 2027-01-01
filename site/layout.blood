@@ -106,6 +106,7 @@ pub fn missing_page(base: str) -> html.Html {
 
 /// The home page. Its code is the example `loud`, and the figure shows one call of it.
 pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails { Broken } {
+    let toolchain = field_of("workspace.blood", "toolchain", root)?
     let code = html.Html.raw_trusted(highlight(code_of("examples/loud/loud.blood#louder", "home", root)?, "blood"))
     let routes = html.each(sections(), { section =>
         let links = html.each(section.pages, { page =>
@@ -163,7 +164,7 @@ pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails {
         <section class="routes"><h2>Documentation</h2><div>$routes</div></section>
         <section class="status"><h2>Before you use it</h2>
         <p>This package is experimental, and Blood is pre-alpha. Each version of the package is for one version of
-        Blood, now 0.0.28. It works on Linux x86-64, macOS with an Apple chip, and Windows x86-64. To write a plug-in in Blood, use
+        Blood, now $toolchain. It works on Linux x86-64, macOS with an Apple chip, and Windows x86-64. To write a plug-in in Blood, use
         <a href="https://eleven19.github.io/extism-blood-pdk/">extism-blood-pdk</a>.</p></section>
         </main>
         """

@@ -23,6 +23,18 @@ test "a path is relative to the file" {
     }
 }
 
+test "finds the plan folder with Windows separators" {
+    if !std.os.windows() { return }
+    provide { std.sys.MemFs } {
+        let path = "plugins\\market.json"
+        std.sys.Fs.make_dir_all("plugins")?
+        std.sys.write_text(path, r#"{"inventory":{"module":"stock.wasm"},"rentals":[],"payments":[{"module":"card.wasm"}]}"#)?
+        let plan = Plan.read(path)?
+        assert plan.inventory.module == "plugins/stock.wasm"
+        assert plan.payments[0].module == "plugins/card.wasm"
+    }
+}
+
 test "names the file and the problem" {
     provide { std.sys.MemFs } {
         let unknown = problem(r#"{"inventory":{"module":"a.wasm","modul":"b"},"rentals":[],"payments":[{"module":"c.wasm"}]}"#)?
