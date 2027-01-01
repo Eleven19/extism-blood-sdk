@@ -53,6 +53,13 @@ fn counted(token: extism.PoolToken, text: str) -> (str, Option<extism.CallStats>
     })?
 }
 
+/// Let a request wait up to 50 ms for a worker.
+fn count_after_wait(token: extism.PoolToken, text: str) -> str
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.PoolWaitError, extism.CallError }
+{
+    token.wait_with(50, { mut p => p.call_text("count_vowels", text)? })?
+}
+
 /// Run a batch on a pool dedicated to this job. Keep the two kinds of failure separate.
 fn count_batch(pool: extism.PluginPool, words: [str])
     -> Vec<Result<Result<str, extism.CallError>, extism.PoolError>>

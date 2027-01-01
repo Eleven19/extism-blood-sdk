@@ -108,6 +108,8 @@ open <http://localhost:8080>.
 
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
 
+The development version adds [timed waits and statistics for plug-in pools](docs/tasks.md#wait-for-a-worker).
+
 ## Develop
 
 ```sh
@@ -115,7 +117,7 @@ blood check && blood lint && blood test
 blood test --asan                            # Linux and macOS
 blood test --tsan                            # Linux and macOS
 python3 examples/wasi/check.py               # runs the WASI command and reactor
-blood run --release host_bench.main         # compares four ways to run a plug-in
+blood run --release host_bench.main         # compares ways to run a plug-in
 scripts/acceptance.sh                        # compares with other Extism hosts
 scripts/readme_test.sh                       # follows this README in an empty folder
 cd site && blood check && blood lint && blood test

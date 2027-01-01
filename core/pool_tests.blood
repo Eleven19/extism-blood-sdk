@@ -1,5 +1,149 @@
 namespace extism
 
+// Give the other task time to enter the wait. Bound the test if it fails to start.
+priv fn wait_for_queue(token: PoolToken) -> u64 needs { std.sys.Clock } {
+    let pause = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move pause)
+    let start = std.sys.Clock.now()
+    while token.stats().waiting == 0 && std.sys.Clock.now() - start < 2_000_000_000 {
+        let _ = pause.wait_timeout(1_000_000)
+    }
+    token.stats().waiting
+}
+
+test "pool bounds the wait and counts occupied workers and refusals" {
+    provide { Live, std.Log.Null, std.sys.Clock.Live } {
+        let code = CompiledPlugin.new(edge())?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        assert pool.stats().idle == 1 && token.stats().acquired == 0
+        token.wait_with(0, { mut p =>
+            let during = token.stats()
+            assert during.capacity == 1 && during.idle == 0 && during.in_use == 1
+            let busy: Result<u64, PoolError> = try token.try_with({ mut other => other.id() })
+            assert busy == .Err(PoolError.Busy)
+            let start = std.sys.Clock.now()
+            for ms in [0u32, 15u32] {
+                let timed: Result<u64, PoolWaitError> = try token.wait_with(ms, { mut other => other.id() })
+                assert timed == .Err(PoolWaitError.Timeout)
+            }
+            assert std.sys.Clock.now() - start >= 10_000_000
+            assert p.call_text("echo", "still here")? == "still here"
+        })?
+        let after = pool.stats()
+        assert after.idle == 1 && after.in_use == 0 && after.waiting == 0
+        assert after.acquired == 1 && after.busy == 1 && after.timed_out == 2 && after.cancelled == 0
+    }
+}
+
+test "pool wait restores the worker even if the request fails" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(env().with_config("k", "initial"))?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        let failed = token.wait_with(100, { mut p =>
+            p.set_config("k", "one")
+            p.call_text("missing", "")?
+        }) catch {
+            CallError.NoFunction { .. } => "failed"
+            _ => ?
+        }
+        assert failed == "failed"
+        assert token.try_with({ mut p => p.call_text("config", "k")? })? == "initial"
+        assert pool.stats().acquired == 2 && pool.stats().idle == 1
+    }
+}
+
+test "pool wait honors a cancelled scope before acquiring an idle worker" {
+    provide { Live, std.tasks.PoolTasks } {
+        let code = CompiledPlugin.new(edge())?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        scope {
+            std.tasks.scope_token().cancel()
+            let result: Result<u64, PoolWaitError> = try token.wait_with(100, { mut p => p.id() })
+            assert result == .Err(PoolWaitError.Cancelled)
+        }
+        assert pool.stats().acquired == 0 && pool.stats().cancelled == 1
+        assert pool.stats().idle == 1
+    }
+}
+
+test "pool wait stops when its scope is cancelled during a request" {
+    provide { Live, std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let code = CompiledPlugin.new(edge())?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        token.try_with({ mut p =>
+            let id = p.id()
+            scope {
+                let cancel = std.tasks.scope_token()
+                let stop = fork {
+                    let _ = wait_for_queue(token)
+                    cancel.cancel()
+                }
+                let result: Result<u64, PoolWaitError> = try token.wait_with(5000, { mut other => other.id() })
+                stop.join_ok()
+                assert result == .Err(PoolWaitError.Cancelled)
+            }
+            assert p.id() == id
+        })?
+        assert pool.stats().idle == 1 && pool.stats().waiting == 0
+        assert pool.stats().cancelled == 1 && pool.stats().timed_out == 0
+    }
+}
+
+test "pool wait hands the worker to a queued task" {
+    provide { Live, std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let code = CompiledPlugin.new(edge())?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        scope {
+            let ready = std.sync.Channel.new<u64>(1)
+            defer std.sync.Channel.release(move ready)
+            let holder = fork {
+                try token.try_with({ mut p =>
+                    let _ = ready.try_send(p.id())
+                    wait_for_queue(token)
+                })
+            }
+            let first = ready.recv_timeout(3_000_000_000)
+            let second = try token.wait_with(3000, { mut p => p.id() })
+            let queued = holder.join_ok()
+            assert queued? == 1
+            assert first == .Ok(second?)
+        }
+        assert pool.stats().idle == 1 && pool.stats().waiting == 0 && pool.stats().acquired == 2
+    }
+}
+
+test "pool counts concurrent requests when more tasks than workers share the queue" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks } {
+        let code = CompiledPlugin.new(edge())?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 2)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        let answers = std.tasks.for_n_bounded(128, 8, { i =>
+            try token.wait_with(5000, { mut p => try p.call_text("echo", "$i") })
+        })
+        for i in 0..128 { assert answers[i] == Result.Ok(Result.Ok("$i")) }
+        let stats = pool.stats()
+        assert stats.acquired == 128 && stats.idle == 2 && stats.in_use == 0
+        assert stats.waiting == 0 && stats.busy == 0 && stats.timed_out == 0 && stats.cancelled == 0
+    }
+}
+
 test "pool refuses zero capacity and missing host functions" {
     provide { Live } {
         let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(SHOUT)))?
