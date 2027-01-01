@@ -4,9 +4,15 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
+If you use both packages, update `extism` and `extism.http` together.
+
 ### Added
 
 - A host function can return up to 16 values. Use `HostFn.more_results` and `Plugin.call_with_results`.
+- Tests compare Rust and C plug-ins in the Blood SDK, libextism and the Extism CLI.
 
 ### Changed
 

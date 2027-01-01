@@ -43,7 +43,7 @@ A plug-in in another language can import from a module with a different name. Se
 
 ## Return several values
 
-This feature requires the development version after 0.4.0. A host function can return up to 16 values.
+With SDK version 0.5.0 or later, a host function can return up to 16 values.
 For example, a ticket office can return a seat number and a passenger name in one call. The plug-in
 imports `seat` with two results, an `i32` for the number and an `i64` for the name block.
 
