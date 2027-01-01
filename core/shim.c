@@ -34,6 +34,8 @@
 #define WASM_STACK (8u << 20)
 #define MAX_PARAMS 16
 #define MAX_RESULTS 16
+#define MAX_TRACE_FRAMES 16
+#define MAX_FRAME_NAME 256
 // How long to wait before the next try to stop a plug-in that is over its time limit.
 #define STOP_AGAIN_NS 10000000u
 // An epoch deadline that no call reaches.
@@ -52,6 +54,11 @@ static const struct { const char *name; int params, results; } KERNEL_NAMES[KERN
 };
 
 typedef struct { uint8_t *data; size_t len; } bytes;
+typedef struct {
+  bytes module, function;
+  uint32_t index;
+  size_t offset;
+} trace_frame;
 typedef struct { const char **items; size_t count; } strings;
 typedef struct {
   bytes buf;
@@ -114,6 +121,16 @@ struct plugin {
   checked *results;
   host_fn *functions;
   int64_t max_bytes; // for each memory, or -1
+
+  // Each instance owns its diagnostics, even when the engine is shared.
+  bool trace_traps;
+  trace_frame *frames;
+  size_t frame_count;
+  uint64_t interval_ns, next_sample_ns;
+  uint32_t sample_limit;
+  atomic_uint samples;
+  wasmtime_guestprofiler_t *profiler;
+  wasm_byte_vec_t profile;
 
   // One life of the plug-in. A trap or a timeout ends it, and the next call starts a new one.
   wasmtime_store_t *store;
@@ -220,8 +237,49 @@ static bool copy(bytes *to, const void *data, size_t len) {
 
 static void say(plugin *p, const char *text) { copy(&p->error, text, strlen(text)); }
 
+static void clear_diagnostics(plugin *p) {
+  for (size_t i = 0; i < p->frame_count; i++) {
+    clear(&p->frames[i].module);
+    clear(&p->frames[i].function);
+  }
+  free(p->frames);
+  p->frames = NULL;
+  p->frame_count = 0;
+  if (p->profiler) wasmtime_guestprofiler_delete(p->profiler);
+  p->profiler = NULL;
+  if (p->profile.data) wasm_byte_vec_delete(&p->profile);
+  p->profile = (wasm_byte_vec_t){0};
+}
+
+static void copy_name(bytes *to, const wasm_name_t *name) {
+  if (name) copy(to, name->data, name->size < MAX_FRAME_NAME ? name->size : MAX_FRAME_NAME);
+}
+
+// Frame names borrow the trap or error. Copy them before releasing either object.
+static void capture_trace(plugin *p, wasmtime_error_t *error, wasm_trap_t *trap) {
+  if (!p->trace_traps || !p->has_call || p->frames) return;
+  wasm_frame_vec_t trace;
+  if (error) wasmtime_error_wasm_trace(error, &trace);
+  else wasm_trap_trace(trap, &trace);
+  size_t count = trace.size < MAX_TRACE_FRAMES ? trace.size : MAX_TRACE_FRAMES;
+  if (count) p->frames = calloc(count, sizeof *p->frames);
+  if (p->frames) {
+    p->frame_count = count;
+    for (size_t i = 0; i < count; i++) {
+      wasm_frame_t *frame = trace.data[i];
+      trace_frame *out = &p->frames[i];
+      out->index = wasm_frame_func_index(frame);
+      out->offset = wasm_frame_module_offset(frame);
+      copy_name(&out->module, wasmtime_frame_module_name(frame));
+      copy_name(&out->function, wasmtime_frame_func_name(frame));
+    }
+  }
+  wasm_frame_vec_delete(&trace);
+}
+
 // Takes the message of `error` or `trap`, one of which is NULL, and deletes both.
 static void say_why(plugin *p, wasmtime_error_t *error, wasm_trap_t *trap) {
+  capture_trace(p, error, trap);
   wasm_byte_vec_t text;
   if (error) {
     wasmtime_error_message(error, &text);
@@ -304,20 +362,26 @@ static void give_to_caller(plugin *p, int event) {
 // the first try has no effect, such as before the start of the code.
 static int give_to_worker(plugin *p) {
   uint64_t deadline = p->deadline;
+  uint64_t sample = p->next_sample_ns;
   lock_acquire(p);
   p->turn = TURN_WORKER;
   cond_wake(p);
   while (p->turn != TURN_CALLER) {
-    if (!deadline) {
+    if (sample && atomic_load_explicit(&p->samples, memory_order_relaxed) >= p->sample_limit) sample = 0;
+    if (!deadline && !sample) {
       cond_wait(p);
       continue;
     }
     uint64_t now = now_ns();
-    if (now < deadline) {
-      wait_ns(p, deadline - now);
-    } else {
+    if (deadline && now >= deadline) {
       wasmtime_engine_increment_epoch(p->engine);
       wait_ns(p, STOP_AGAIN_NS);
+    } else if (sample && now >= sample) {
+      wasmtime_engine_increment_epoch(p->engine);
+      sample = now + p->interval_ns;
+    } else {
+      uint64_t wake = !deadline || (sample && sample < deadline) ? sample : deadline;
+      wait_ns(p, wake - now);
     }
   }
   int event = p->event;
@@ -440,6 +504,18 @@ static wasmtime_error_t *tick(wasmtime_context_t *cx, void *data, uint64_t *delt
   if (p->deadline && now_ns() >= p->deadline) {
     p->stop = STOP_TIMEOUT;
     return wasmtime_error_new("timeout");
+  }
+  // Other instances can advance the same epoch. Sample only when this instance is due.
+  if (p->profiler && p->next_sample_ns) {
+    uint64_t now = now_ns();
+    if (now >= p->next_sample_ns) {
+      // Keep the original cadence. Skip missed intervals if a host call took a long time.
+      uint64_t next = p->next_sample_ns + p->interval_ns;
+      if (next <= now) next = now + p->interval_ns;
+      wasmtime_guestprofiler_sample(p->profiler, p->store, 0);
+      unsigned count = atomic_fetch_add_explicit(&p->samples, 1, memory_order_relaxed) + 1;
+      p->next_sample_ns = count < p->sample_limit ? next : 0;
+    }
   }
   *delta = 1;
   *kind = WASMTIME_UPDATE_DEADLINE_CONTINUE;
@@ -705,6 +781,34 @@ static int broken(plugin *p) {
   return TRAP;
 }
 
+// Wasmtime copies the names and module references. Include all linked guest modules and the kernel.
+static bool start_profile(plugin *p) {
+  size_t n = 2;
+  for (dependency *d = p->deps; d; d = d->next) n++;
+  wasmtime_guestprofiler_modules_t *modules = calloc(n, sizeof *modules);
+  wasm_name_t *names = calloc(n, sizeof *names);
+  if (!modules || !names) {
+    free(modules);
+    free(names);
+    say(p, "cannot allocate profile module list");
+    return false;
+  }
+  names[0] = (wasm_name_t){.size = 4, .data = "main"};
+  names[1] = (wasm_name_t){.size = strlen(ENV), .data = ENV};
+  modules[0] = (wasmtime_guestprofiler_modules_t){&names[0], p->module};
+  modules[1] = (wasmtime_guestprofiler_modules_t){&names[1], p->kernel};
+  size_t i = 2;
+  for (dependency *d = p->deps; d; d = d->next, i++) {
+    names[i] = (wasm_name_t){.size = strlen(d->name), .data = d->name};
+    modules[i] = (wasmtime_guestprofiler_modules_t){&names[i], d->module};
+  }
+  wasm_name_t name = {.size = strlen(p->function), .data = p->function};
+  p->profiler = wasmtime_guestprofiler_new(p->engine, &name, p->interval_ns, modules, n);
+  free(modules);
+  free(names);
+  return true;
+}
+
 static int run(plugin *p) {
   wasm_functype_t *type = exported(p, p->function, strlen(p->function));
   if (!type) return NO_FUNCTION;
@@ -715,6 +819,7 @@ static int run(plugin *p) {
   if (!fits) return BAD_SIGNATURE;
 
   if ((p->spent || !p->store) && !begin_life(p)) return TRAP;
+  if (p->interval_ns && !start_profile(p)) return TRAP;
   wasmtime_context_set_epoch_deadline(p->cx, 1);
   if (cancelled(p)) return broken(p);
   // The constructors come first, so that they do not change the error and the output of the call.
@@ -862,8 +967,13 @@ plugin *extism_blood_new(int64_t max_pages, bool metered, uint64_t fuel, uint64_
 }
 
 // Keep the plug-in handle on failure so the caller can read Wasmtime's error before closing it.
-bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t len, uint8_t level, bool parallel) {
+bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t len, uint8_t level, bool parallel,
+                            bool debug_info, bool trace, uint32_t interval_ms, uint32_t limit) {
+  p->trace_traps = trace;
+  p->interval_ns = (uint64_t)interval_ms * 1000000u;
+  p->sample_limit = limit;
   wasm_config_t *config = wasm_config_new();
+  wasmtime_config_debug_info_set(config, debug_info);
   wasmtime_config_epoch_interruption_set(config, true);
   wasmtime_config_consume_fuel_set(config, p->metered);
   wasmtime_config_max_wasm_stack_set(config, WASM_STACK);
@@ -996,6 +1106,9 @@ plugin *extism_blood_duplicate(plugin *source) {
   plugin *p = calloc(1, sizeof *p);
   if (!p) return NULL;
   p->engine = wasmtime_engine_clone(source->engine);
+  p->trace_traps = source->trace_traps;
+  p->interval_ns = source->interval_ns;
+  p->sample_limit = source->sample_limit;
   p->kernel = wasmtime_module_clone(source->kernel);
   p->module = wasmtime_module_clone(source->module);
   p->max_bytes = source->max_bytes;
@@ -1132,6 +1245,7 @@ bool extism_blood_compile(plugin *p, const uint8_t *name, size_t n, const uint8_
 
 bool extism_blood_load(plugin *p) {
   static atomic_uint_fast64_t next_id = 1;
+  atomic_init(&p->samples, 0);
   p->id = atomic_fetch_add_explicit(&next_id, 1, memory_order_relaxed);
   p->handle = calloc(1, sizeof *p->handle);
   if (!p->handle) { say(p, "out of memory"); return false; }
@@ -1208,6 +1322,8 @@ bool extism_blood_truncated(plugin *p, bool error_stream) {
 }
 
 static void clear_result(plugin *p) {
+  clear_diagnostics(p);
+  atomic_store_explicit(&p->samples, 0, memory_order_relaxed);
   p->has_call = false;
   p->elapsed_ns = 0;
   p->out.buf.len = p->err.buf.len = 0;
@@ -1231,6 +1347,7 @@ int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, cons
   clear_result(p);
   p->has_call = true;
   p->started_ns = now_ns();
+  p->next_sample_ns = p->interval_ns ? p->started_ns + p->interval_ns : 0;
   if (timeout_ms) {
     uint64_t now = p->started_ns;
     p->deadline = timeout_ms > (UINT64_MAX - now) / 1000000u ? 0 : now + timeout_ms * 1000000u;
@@ -1286,7 +1403,32 @@ static uint64_t give(const void *from, size_t len, uint8_t *out, size_t cap) {
   return len;
 }
 
-// The last two selectors read the WASI streams independently of the Extism result.
+// Serialize only on request, after the worker has returned. Repeated reads use the same bytes.
+bool extism_blood_profile(plugin *p, uint32_t *samples, bool *at_limit) {
+  if (p->profiler) {
+    wasmtime_error_t *error = wasmtime_guestprofiler_finish(p->profiler, &p->profile);
+    p->profiler = NULL;
+    if (error) { wasmtime_error_delete(error); return false; }
+  }
+  if (!p->profile.data) return false;
+  *samples = atomic_load_explicit(&p->samples, memory_order_relaxed);
+  *at_limit = *samples >= p->sample_limit;
+  return true;
+}
+
+bool extism_blood_frame(plugin *p, uint64_t i, uint32_t *index, uint64_t *offset) {
+  if (i >= p->frame_count) return false;
+  *index = p->frames[i].index;
+  *offset = p->frames[i].offset;
+  return true;
+}
+
+uint64_t extism_blood_frame_name(plugin *p, uint64_t i, bool module, uint8_t *out, size_t cap) {
+  if (i >= p->frame_count) return 0;
+  bytes name = module ? p->frames[i].module : p->frames[i].function;
+  return give(name.data, name.len, out, cap);
+}
+
 uint64_t extism_blood_text(plugin *p, uint32_t which, uint8_t *out, size_t cap) {
   switch (which) {
     case 0: return give(p->output.data, p->output.len, out, cap);
@@ -1295,6 +1437,7 @@ uint64_t extism_blood_text(plugin *p, uint32_t which, uint8_t *out, size_t cap) 
     case 3: return p->called ? give(p->called->module, strlen(p->called->module), out, cap) : 0;
     case 4: return give(p->out.buf.data, p->out.buf.len, out, cap);
     case 5: return give(p->err.buf.data, p->err.buf.len, out, cap);
+    case 6: return give(p->profile.data, p->profile.size, out, cap);
     default: return 0;
   }
 }
@@ -1346,6 +1489,7 @@ void extism_blood_close(plugin *p) {
     end_thread(p);
   }
   if (p->handle) extism_blood_release(p->handle);
+  clear_diagnostics(p);
   while (p->paths) {
     directory *d = p->paths;
     p->paths = d->next;

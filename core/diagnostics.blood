@@ -1,0 +1,56 @@
+/// Inspect a call before the next call or reset replaces its data.
+namespace extism
+
+/// Sampling settings for one call. A short call can finish before the first sample.
+@derive(Copy, Eq, Show)
+pub struct ProfileConfig {
+    /// Target time in milliseconds between samples. Must be positive.
+    pub interval_ms: u32 = 1
+    /// Stop sampling after this many samples. Choose 1 to 10000.
+    pub max_samples: u32 = 1000
+}
+
+/// Wasmtime's profile of guest code. The SDK does not write it to disk.
+@derive(Eq, Show)
+pub struct GuestProfile {
+    /// A Firefox Profiler JSON document, encoded as UTF-8.
+    pub json: Vec<u8>
+    pub samples: u32
+    pub limit_reached: bool
+}
+
+/// Copy the last profile, including after a timeout or trap. Returns no value if no profile is available.
+pub fn Plugin.last_profile(mut p: Plugin) -> Option<GuestProfile> needs { Wasmtime } {
+    let samples: u32 = 0
+    let limit_reached = false
+    if !Wasmtime.profile(p.raw, mut samples, mut limit_reached) { return .None }
+    .Some(GuestProfile { json: read_bytes(p.raw, PROFILE), samples, limit_reached })
+}
+
+/// One frame in a Wasm stack trace. A name is empty if the module omitted it.
+@derive(Eq, Show)
+pub struct WasmFrame {
+    pub module: str
+    pub function: str
+    pub function_index: u32
+    /// Byte offset in the Wasm module when Wasmtime can supply it.
+    pub module_offset: Option<u64>
+}
+
+/// Up to 16 frames from the last trap, innermost first. Empty when tracing is off or no frames are available.
+pub fn Plugin.last_trace(p: Plugin) -> Vec<WasmFrame> needs { Wasmtime } {
+    let frames: Vec<WasmFrame> = []
+    let raw = p.raw
+    let index: u32 = 0
+    let offset: u64 = 0
+    while Wasmtime.frame(raw, frames.len(), mut index, mut offset) {
+        let i = frames.len()
+        let module = read_all({ mut out => Wasmtime.frame_name(raw, i, true, mut out) })
+        let name = read_all({ mut out => Wasmtime.frame_name(raw, i, false, mut out) })
+        frames.push(WasmFrame {
+            module: std.text.from_utf8_lossy(module), function: std.text.from_utf8_lossy(name)
+            function_index: index, module_offset: if offset == std.u64.MAX { .None } else { .Some(offset) }
+        })
+    }
+    frames
+}

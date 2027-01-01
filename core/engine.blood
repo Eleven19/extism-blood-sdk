@@ -31,6 +31,12 @@ pub struct EngineConfig {
     pub optimization: Optimization = .Speed
     /// Allow Wasmtime to compile functions in parallel.
     pub parallel_compilation: bool = true
+    /// Generate native debug information for a debugger such as GDB or LLDB.
+    pub debug_info: bool = false
+    /// Keep Wasm stack frames for [[Plugin.last_trace]] when a call traps.
+    pub trace_traps: bool = false
+    /// Sample guest execution for [[Plugin.last_profile]]. Off by default.
+    pub profiling: Option<ProfileConfig> = .None
 }
 
 /// Compile for speed, allow parallel compilation and leave the disk cache off.
@@ -47,7 +53,17 @@ priv fn configure_engine(raw: Raw, engine: EngineConfig) needs { Wasmtime } fail
         _ => Vec.new<u8>()
     }
     let level: u8 = match engine.optimization { .Off => 0, .Speed => 1, .SpeedAndSize => 2 }
-    if !Wasmtime.configure(raw, engine.cache != .Disabled, path, level, engine.parallel_compilation) {
+    let interval: u32 = 0
+    let limit: u32 = 0
+    if engine.profiling is .Some(settings) {
+        if settings.interval_ms == 0 || settings.max_samples == 0 || settings.max_samples > 10_000 {
+            fail LoadError.Invalid { message: "profiling needs a positive interval and 1 to 10000 samples" }
+        }
+        interval = settings.interval_ms
+        limit = settings.max_samples
+    }
+    if !Wasmtime.configure(raw, engine.cache != .Disabled, path, level, engine.parallel_compilation,
+                           engine.debug_info, engine.trace_traps, interval, limit) {
         fail LoadError.Invalid { message: read_text(raw, ERROR) }
     }
 }

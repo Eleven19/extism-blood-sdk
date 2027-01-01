@@ -66,6 +66,11 @@ A missing or invalid file gives `LoadError.Invalid`.
 | `cache` | `.Disabled` by default. Use `.Default` for Wasmtime's user settings or `.File { path }` for your own file |
 | `optimization` | `.Speed` by default. Use `.SpeedAndSize` to limit code growth or `.Off` to skip optimization |
 | `parallel_compilation` | `true` by default. Set it to `false` to compile functions one at a time |
+| `profiling` | Off by default. Set a sample interval and a limit for each call |
+| `trace_traps` | Set to `true` to keep the Wasm stack after a trap |
+| `debug_info` | Set to `true` to generate native debug information |
+
+See [Profiling and debugging](diagnostics.md) for a program that inspects two calls.
 
 ## Limit concurrent requests with a pool
 

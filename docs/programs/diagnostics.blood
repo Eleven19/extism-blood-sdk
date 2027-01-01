@@ -1,0 +1,41 @@
+/// Save a profile of a slow call and print the stack of a second call that traps.
+namespace programs.diagnostics
+
+pub fn main() -> u8 fails { std.sys.IoError, extism.LoadError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("Give the path for the profile.")
+            return 1
+        }
+        let guest = r#"(module $tickets
+            (func $scan (export "scan") (loop $again (br $again)))
+            (func $reject unreachable)
+            (func $check (export "check") call $reject))"#
+        let settings = extism.EngineConfig {
+            profiling: .Some(extism.ProfileConfig { interval_ms: 5, max_samples: 100 })
+            trace_traps: true
+            optimization: .Off
+        }
+        let manifest = extism.Manifest.new(std.bytes.of_str(guest)).with_timeout_ms(300)
+        let p = extism.Plugin.open(move manifest, [], settings)?
+        defer extism.Plugin.close(move p)
+        let scan: Result<str, extism.CallError> = try p.call_text("scan", "")
+        if !(scan is .Err(extism.CallError.Timeout { .. })) {
+            std.sys.Stdio.eprintln("Expected a timeout. Got $scan")
+            return 1
+        }
+        let .Some(profile) = p.last_profile() else { return 1 }
+        std.sys.Fs.write(args[0], profile.json)?
+        std.sys.Stdio.write_out("Saved ${profile.samples} samples.\n")?
+        let check: Result<str, extism.CallError> = try p.call_text("check", "")
+        if !(check is .Err(extism.CallError.Trap { .. })) {
+            std.sys.Stdio.eprintln("Expected a trap. Got $check")
+            return 1
+        }
+        for frame in p.last_trace() {
+            std.sys.Stdio.write_out("${frame.module}.${frame.function} (#${frame.function_index})\n")?
+        }
+        0
+    }
+}

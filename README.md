@@ -104,7 +104,7 @@ open <http://localhost:8080>.
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
 
 The development version also lets the host [keep compiled code between runs](docs/tasks.md#keep-compiled-code-between-runs)
-and select Wasmtime compiler settings.
+and select Wasmtime compiler settings. You can [profile a slow call or inspect a trap](docs/diagnostics.md).
 
 ## Develop
 
