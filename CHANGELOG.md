@@ -4,6 +4,15 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Inspect the functions of the main module with `exported_functions()` and check a signature with
+  `can_call(name)` before any guest code runs.
+- Read the plug-in ID and the remaining call time in a host function.
+- Change, remove or restore configuration settings between calls. A pool restores the original settings
+  when each request ends.
+- Set limits on the number of Wasm instances, memories and tables in each store with `EngineConfig`.
+
 ## [0.6.0] - 2027-01-01
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.

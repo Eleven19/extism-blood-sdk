@@ -115,7 +115,11 @@ test "does not call a function with a wrong result" {
     provide { Live, std.Log.Null } {
         let p = open_text(RESULTS)?
         defer Plugin.close(move p)
+        let functions = p.exported_functions()
+        assert functions.len() == 7
+        for f in functions { assert f.callable == (f.name == "n") }
         for name in ["v128", "anyref", "exnref", "typed", "i64", "two", "v128"] {
+            assert p.has(name) && !p.can_call(name)
             let r: Result<Vec<u8>, CallError> = try p.call(name, [])
             assert r == Result.Err(CallError.BadSignature { name: name.clone() })
         }

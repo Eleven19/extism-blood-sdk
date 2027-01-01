@@ -48,6 +48,7 @@ pub fn PoolToken.try_with<T: std.Storable>(pool: PoolToken, run: (mut Plugin) ->
     let .Ok(p) = pool.idle.try_recv() else { fail PoolError.Busy }
     defer {
         p.reset()
+        p.restore_config()
         pool.put_back(move p)
     }
     run(mut p)?

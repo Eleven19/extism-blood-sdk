@@ -73,6 +73,11 @@ If the plug-in must know about the problem, do not fail. Return an answer that d
 The time limit of the plug-in includes your closure. The SDK does not stop the closure. If it comes back too late, the
 plug-in stops, and the call fails with `Timeout`.
 
+In the development version, `call.plugin_id` identifies the instance that called your host function.
+`call.remaining_ms` gives the whole milliseconds left when your closure starts.
+`.None` means the call has no deadline. With `.Some(0)`, less than one millisecond remains or the
+deadline has passed. Avoid starting more work in this case. The value does not count down as you work.
+
 ## Call another plug-in
 
 The closure can call a second plug-in, and give its answer to the first one. Thus plug-ins can use each other, and your

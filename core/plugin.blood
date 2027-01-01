@@ -115,6 +115,18 @@ pub fn Plugin.id(p: Plugin) -> u64 needs { Wasmtime } { Wasmtime.id(p.raw) }
 /// Whether the host enabled WASI for this plug-in.
 pub fn Plugin.has_wasi(p: Plugin) -> bool needs { Wasmtime } { Wasmtime.has_wasi(p.raw) }
 
+/// Change one setting for subsequent calls. An empty value hides the key.
+/// Changes survive reset. A pool discards them when the request ends.
+pub fn Plugin.set_config(mut p: Plugin, key: str, value: str) {
+    p.state.config_changes.insert(key.clone(), value.clone())
+}
+
+/// Hide a setting, including one supplied by the manifest.
+pub fn Plugin.remove_config(mut p: Plugin, key: str) { p.set_config(key, "") }
+
+/// Discard all changes and restore the configuration from the manifest.
+pub fn Plugin.restore_config(mut p: Plugin) { p.state.config_changes = Map.new<str, str>() }
+
 /// Discards guest memory, variables, captured output and HTTP response data.
 /// The next call starts a fresh instance with the same settings, host functions and cancellation handle.
 pub fn Plugin.reset(mut p: Plugin) needs { Wasmtime } {
@@ -206,7 +218,45 @@ pub fn Plugin.close(move p: Plugin) needs { Wasmtime } {
 }
 
 /// Whether the plug-in exports the function `name`.
-pub fn Plugin.has(p: Plugin, name: str) -> bool needs { Wasmtime } { Wasmtime.has(p.raw, std.bytes.of_str(name)) }
+pub fn Plugin.has(p: Plugin, name: str) -> bool needs { Wasmtime } { Wasmtime.has(p.raw, std.bytes.of_str(name), false) }
+
+/// Whether the named export has a signature that [[Plugin.call]] accepts.
+pub fn Plugin.can_call(p: Plugin, name: str) -> bool needs { Wasmtime } {
+    Wasmtime.has(p.raw, std.bytes.of_str(name), true)
+}
+
+/// Check the main module before linking host functions or running guest code.
+pub fn CompiledPlugin.can_call(c: CompiledPlugin, name: str) -> bool needs { Wasmtime } {
+    Wasmtime.has(c.raw, std.bytes.of_str(name), true)
+}
+
+/// A function that the main module exports. Extism accepts no parameters and either no result or one i32.
+@derive(Eq, Show)
+pub struct ExportedFunction {
+    pub name: str
+    pub params: u64
+    pub results: u64
+    pub callable: bool
+}
+
+/// List the functions of the main module without running the guest.
+pub fn Plugin.exported_functions(p: Plugin) -> Vec<ExportedFunction> needs { Wasmtime } { list_exports(p.raw) }
+
+/// List the functions of the main module before instantiation.
+pub fn CompiledPlugin.exported_functions(c: CompiledPlugin) -> Vec<ExportedFunction> needs { Wasmtime } { list_exports(c.raw) }
+
+priv fn list_exports(raw: Raw) -> Vec<ExportedFunction> needs { Wasmtime } {
+    let functions: Vec<ExportedFunction> = []
+    for i in 0..Wasmtime.export_count(raw) {
+        let params: u64 = 0
+        let results: u64 = 0
+        let callable = false
+        if !Wasmtime.export_info(raw, i, mut params, mut results, mut callable) { continue }
+        let bytes = read_all({ mut out => Wasmtime.export_name(raw, i, mut out) })
+        functions.push(ExportedFunction { name: std.text.from_utf8_lossy(bytes), params, results, callable })
+    }
+    functions
+}
 
 /// Calls the function `name` with `input`, and returns its output.
 ///
@@ -260,7 +310,12 @@ priv fn drive(mut p: Plugin, name: str, input: [u8], host: (HostFn, HostCall) ->
         let f = p.functions.find({ f => f.name == called && f.module == module }) ?? {
             fail CallError.BadReply { name: called }
         }
-        event = host(f, HostCall { module, name: called, args: read_args(raw, f) })?
+        let args = read_args(raw, f)
+        let left = Wasmtime.remaining_ms(raw)
+        event = host(f, HostCall {
+            module, name: called, args, plugin_id: Wasmtime.id(raw)
+            remaining_ms: if left == std.u64.MAX { .None } else { .Some(left) }
+        })?
     }
     finish(raw, event, name, p.state.timeout_ms)?
 }
