@@ -15,12 +15,28 @@ test "engine options preserve fuel limits and the default leaves caching off" {
     }
 }
 
+// Wasmtime can finish a cache update after the last engine closes. Retry only
+// the test's cache folder. TempDir.close still verifies the entire cleanup.
+priv fn remove_test_cache(directory: str) needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..10 {
+        std.sys.Fs.remove_tree(directory) catch {
+            std.sys.IoError { kind: .NotEmpty | .Denied | .NotFound, .. } => {
+                std.sys.Clock.sleep(std.time.millis(10))
+                continue
+            }
+            _ => assert false
+        }
+        return
+    }
+}
+
 test "engine cache keeps code across opens and gives each guest fresh state" {
-    provide { Live, std.Log.Null, std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { Live, std.Log.Null, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
         let tmp = std.r#test.TempDir.new()?
         defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
         let path = tmp.join("cache settings.toml")?
         let directory = tmp.join("compiled modules")?
+        defer remove_test_cache(directory)
         std.sys.write_text(path, "[cache]\ndirectory = ${std.json.encode(directory)}\n")?
         let engine = EngineConfig { cache: .File { path } }
         let first = Plugin.open(edge(), [], engine)?
@@ -28,7 +44,7 @@ test "engine cache keeps code across opens and gives each guest fresh state" {
         let b: Result<str, CallError> = try first.call_text("count", "")
         first.close()
         assert a != b
-        assert !std.sys.Fs.list(directory)?.is_empty()
+        assert std.sys.Fs.exists(std.path.join(directory, "modules"))?
         let compiled = CompiledPlugin.new(edge(), engine)?
         defer CompiledPlugin.close(move compiled)
         let next = compiled.instantiate([])?
@@ -40,18 +56,19 @@ test "engine cache keeps code across opens and gives each guest fresh state" {
 }
 
 test "engine cache directory creates nested folders and leaves only the cache" {
-    provide { Live, std.Log.Null, std.sys.SystemFs, std.sys.SystemEnv } {
+    provide { Live, std.Log.Null, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
         let tmp = std.r#test.TempDir.new()?
         defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
         let name = if std.path.host_flavor() == .Windows { "boat trips\\Ada's café" }
                    else { "boat trips/\"Ada\"\\café" }
         let directory = tmp.join(name)?
+        defer remove_test_cache(directory)
         let engine = EngineConfig { cache: .Directory { path: directory.clone() } }
         let p = Plugin.open(edge(), [], engine)?
         defer Plugin.close(move p)
         assert p.call_text("echo", "hello")? == "hello"
         let entries = std.sys.Fs.list(directory)?
-        assert entries.any({ entry => entry.kind is .Dir })
+        assert entries.any({ entry => entry.kind is .Dir && entry.name == "extism-wasmtime" })
         assert !entries.any({ entry => entry.name.starts_with(".extism-") })
         let settings = std.path.join(directory, "cache.toml")
         std.sys.write_text(settings, "host settings")?
@@ -71,7 +88,9 @@ test "engine cache directory refuses invalid paths and a file in the way" {
         defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
         let file = tmp.join("file")?
         std.sys.write_text(file, "keep")?
-        for path in ["", "a\x00b", "relative", "C:relative", "\\rooted", file.clone(), tmp.join("file/sub")?] {
+        let blocked = tmp.join("extism-wasmtime")?
+        std.sys.write_text(blocked, "keep")?
+        for path in ["", "a\x00b", "relative", "C:relative", "\\rooted", file.clone(), tmp.join("file/sub")?, tmp.path()] {
             let engine = EngineConfig { cache: .Directory { path: path.clone() } }
             let p = CompiledPlugin.new(edge(), engine) catch {
                 LoadError.Invalid { message } => { assert !message.is_empty(); continue }
@@ -81,6 +100,7 @@ test "engine cache directory refuses invalid paths and a file in the way" {
             assert false
         }
         assert std.sys.Fs.read_text(file)? == "keep"
+        assert std.sys.Fs.read_text(blocked)? == "keep"
     }
 }
 

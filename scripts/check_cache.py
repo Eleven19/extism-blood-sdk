@@ -33,10 +33,15 @@ def check():
         with ThreadPoolExecutor(max_workers=2) as pool:
             hosts = [pool.submit(first_open) for _ in range(2)]
             results = [host_run.result() for host_run in hosts]
+        settings = cache / "cache.toml"
+        settings.write_bytes(b"host settings")
         for result in results + [run(cache)]:
             if result.returncode or result.stdout != "Check passed.\n":
                 raise AssertionError(result)
-        if not any(path.is_file() and path.stat().st_size for path in (cache / "modules").rglob("*")):
+        if settings.read_bytes() != b"host settings":
+            raise AssertionError("The cache changed a host file")
+        modules = cache / "extism-wasmtime" / "modules"
+        if not any(path.is_file() and path.stat().st_size for path in modules.rglob("*")):
             raise AssertionError("Wasmtime did not save any compiled code")
         if list(cache.glob(".extism-*")):
             raise AssertionError("The SDK left a temporary settings file")

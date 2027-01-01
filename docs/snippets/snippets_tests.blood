@@ -44,6 +44,16 @@ test "compiles with a host cache configuration" {
         defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
         let settings = tmp.join("cache.toml")?
         let directory = tmp.join("compiled")?
+        // A final Wasmtime write can race cleanup. TempDir.close still verifies removal.
+        defer {
+            for _ in 0..10 {
+                std.sys.Fs.remove_tree(directory) catch {
+                    std.sys.IoError { kind: .NotEmpty | .Denied | .NotFound, .. } => continue
+                    _ => assert false
+                }
+                break
+            }
+        }
         std.sys.write_text(settings, "[cache]\ndirectory = ${std.json.encode(directory)}\n")?
         let code = compile_cached(extism.Manifest.new(std.bytes.of_str(ECHO)), settings)?
         defer extism.CompiledPlugin.close(move code)

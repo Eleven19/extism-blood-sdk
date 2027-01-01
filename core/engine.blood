@@ -10,7 +10,7 @@ pub enum CompilationCache {
     Default
     /// Read a Wasmtime TOML configuration file supplied by the host.
     File { path: str }
-    /// Store compiled code in this trusted absolute directory. Create missing directories on first use.
+    /// Use the reserved `extism-wasmtime` folder under this trusted absolute directory.
     Directory { path: str }
 }
 
@@ -76,8 +76,11 @@ priv fn configure_engine(raw: Raw, engine: EngineConfig) needs { Wasmtime } fail
             if !absolute {
                 fail LoadError.Invalid { message: "the Wasmtime cache directory needs an absolute path" }
             }
+            // Wasmtime can delete unrecognized files in its cache. Keep its cleanup away
+            // from the host's files and other openers' temporary settings in the parent.
+            let owned = std.path.join_in(std.path.host_flavor(), path, "extism-wasmtime")
             // JSON quotes backslashes, double quotes and control characters. TOML also excludes DEL.
-            let quoted = std.json.encode(path).replace("\x7f", "\\u007f")
+            let quoted = std.json.encode(owned).replace("\x7f", "\\u007f")
             std.bytes.of_str("[cache]\ndirectory = $quoted\n")
         }
         _ => Vec.new<u8>()

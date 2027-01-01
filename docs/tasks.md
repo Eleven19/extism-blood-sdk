@@ -50,6 +50,8 @@ Only the host can select a cache. A JSON manifest cannot set it.
 In the development version, select `.Directory { path }` to use an application cache.
 Give an absolute path. The SDK creates missing folders and writes a temporary Wasmtime settings file
 in the cache directory. Each open uses a separate file, so two programs can start with the same new directory.
+The SDK reserves the `extism-wasmtime` subdirectory for Wasmtime. Keep your own files outside this
+subdirectory because Wasmtime can delete files there during cache cleanup.
 If the SDK cannot create the directory or write the file, the open fails with `LoadError.Invalid`.
 
 Run this example twice from the repository root. Replace the path with a directory of your own.
@@ -68,7 +70,7 @@ Both runs print `Check passed.` The second run can reuse compiled code from the 
 
 For SDK version 0.6.0 or later, or to control other cache settings, create a
 [Wasmtime configuration file](https://docs.wasmtime.dev/cli-cache.html) such as `cache.toml`.
-Set `directory` to an absolute path.
+Set `directory` to an absolute path. Reserve that entire directory for Wasmtime and keep the TOML file outside it.
 
 ```toml
 [cache]
