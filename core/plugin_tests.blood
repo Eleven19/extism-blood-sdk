@@ -63,11 +63,12 @@ test "refuses output of the wrong form" {
         (call $store (local.get $at) (i32.const 255))
         (call $out (local.get $at) (i64.const 1))))"#
     provide { Live, std.Log.Null } {
-        let p = open_text(text)?
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(text)), [], EngineConfig { observability: .Metrics })?
         defer Plugin.close(move p)
         assert p.call("ff", [])? == [255u8]
         let bad: Result<str, CallError> = try p.call_text("ff", "")
         assert bad == Result.Err(CallError.BadOutput { message: "the output is not UTF-8" })
+        assert p.last_event() is .Some(CallEvent { sequence: 2, outcome: .BadOutput, .. })
         let json: Result<Point, CallError> = try p.call_json<i64, Point>("ff", 1)
         assert json is .Err(CallError.BadOutput { .. })
     }

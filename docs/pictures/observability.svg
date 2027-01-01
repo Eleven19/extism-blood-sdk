@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 326">
+<rect class="p-shadow" x="10" y="12" width="580" height="302" rx="16"/>
+<rect class="p-room-host" x="6" y="8" width="580" height="302" rx="16"/>
+<rect class="p-card" x="29" y="28" width="142" height="178" rx="14"/>
+<text class="p-mid" x="100" y="57">Call 1</text>
+<use href="#cast-plugin" x="62" y="67" width="76" height="97"/>
+<text class="p-mid p-answer" x="100" y="188">Success</text>
+<path class="p-line-answer" d="M171 116H219" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-card" x="225" y="28" width="142" height="178" rx="14"/>
+<text class="p-mid" x="296" y="57">Call 2</text>
+<use href="#cast-plugin-broken" x="258" y="67" width="76" height="97"/>
+<text class="p-mid p-ask" x="296" y="188">Trap</text>
+<path class="p-line-ask p-dash" d="M367 116H415" marker-end="url(#cast-to-host)"/>
+<rect class="p-card" x="421" y="28" width="142" height="178" rx="14"/>
+<text class="p-mid" x="492" y="57">Call 3</text>
+<use href="#cast-plugin" x="454" y="67" width="76" height="97"/>
+<text class="p-mid p-answer" x="492" y="188">Success</text>
+<use href="#cast-host" x="67" y="216" width="64" height="82"/>
+<use href="#cast-notebook" x="124" y="244" width="43" height="49"/>
+<text class="p-mid" x="363" y="248">3 calls, 1 failure, 1 trap</text>
+<text class="p-mid p-quiet" x="363" y="279">Call 3 starts a fresh guest.</text>
+</svg>

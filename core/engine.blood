@@ -37,6 +37,8 @@ pub struct EngineConfig {
     pub trace_traps: bool = false
     /// Sample guest execution for [[Plugin.last_profile]]. Off by default.
     pub profiling: Option<ProfileConfig> = .None
+    /// Collect call metrics and optionally send structured events to the host's std.Log layer.
+    pub observability: Observability = .Off
     /// Maximum Wasm instances in one store, including the kernel and linked modules.
     pub max_instances: Option<u32> = .None
     /// Maximum linear memories in one store, including the kernel memory.

@@ -21,6 +21,8 @@ test "has the public items of both packages" {
                      "Plugin.set_config", "Plugin.remove_config", "Plugin.restore_config", "ExportedFunction",
                      "Plugin.can_call", "CompiledPlugin.can_call", "Plugin.exported_functions", "CompiledPlugin.exported_functions",
                      "PoolError", "Plugin.last_call", "CallStats",
+                     "Observability", "CallEvent", "CallMetrics", "CallOutcome", "CallOutcome.label",
+                     "Plugin.metrics", "Plugin.last_event",
                      "PoolWaitError", "PoolStats", "PoolToken.wait_with", "PoolToken.stats", "PluginPool.stats",
                      "Plugin.id", "Plugin.reset", "Plugin.has_wasi", "Plugin.wasi_output", "WasiOutput",
                      "Manifest.with_wasi_args", "Manifest.with_wasi_env", "Manifest.with_wasi_stdin",

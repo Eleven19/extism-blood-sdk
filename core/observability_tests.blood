@@ -1,0 +1,210 @@
+namespace extism
+
+priv const MEASURE: EngineConfig = EngineConfig { observability: .Metrics }
+priv const TRACE_CALLS: EngineConfig = EngineConfig { observability: .Trace }
+
+// Record every field a monitoring layer could see. Supply a span context to check correlation.
+priv fn captured(fields: [std.log.Field]) -> str {
+    let line = ""
+    for field in fields {
+        let item = match field {
+            .Str(key, v) => "$key=$v"
+            .Uint(key, v) => "$key=$v"
+            .Bool(key, v) => "$key=$v"
+            _ => "unexpected"
+        }
+        line = "$line $item"
+    }
+    line
+}
+
+priv layer Monitor: std.Log, Seen {
+    let lines: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new<Vec<str>>([])
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+    fn emit(level: std.log.Level, target: str, ctx: Option<std.log.SpanContext>, msg: str, fields: [std.log.Field]) {
+        let .Some(context) = ctx else { assert false; return }
+        assert context.span_id.as_u64() == 9
+        std.sync.Mutex.with(lines, { mut all => all.push("$target $level $msg${captured(fields)}") })
+    }
+    fn begin_span(_level: std.log.Level, target: str, _parent: Option<std.log.SpanContext>,
+                  name: str, fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        std.sync.Mutex.with(lines, { mut all => all.push("begin $target $name${captured(fields)}") })
+        let trace_id = std.log.TraceId.from_u64s(0, 1) ?? return .None
+        let span_id = std.log.SpanId.from_u64(9) ?? return .None
+        let ctx = std.log.SpanContext { trace_id, span_id, flags: 1 }
+        .Some(std.log.SpanOpen.new(ctx, .None, 0))
+    }
+    fn end_span(move open: std.log.SpanOpen, status: std.log.SpanStatus, fields: [std.log.Field]) {
+        let (ctx, _, _) = std.log.SpanOpen.into_parts(move open)
+        assert ctx.span_id.as_u64() == 9
+        std.sync.Mutex.with(lines, { mut all => all.push("end $status${captured(fields)}") })
+    }
+    fn lines() -> Vec<str> { std.sync.Mutex.with(lines, { mut all => all.clone() }) }
+}
+
+test "observability correlates structured events with spans and omits guest data" {
+    provide { Live, Monitor } {
+        let p = Plugin.open(edge().with_config("private-key", "private-setting").with_fuel(100_000), [], TRACE_CALLS)?
+        defer Plugin.close(move p)
+        let id = p.id()
+        assert p.call_text("echo", "private-input")? == "private-input"
+        let .Some(first) = p.last_call() else { assert false; return }
+        let refused: Result<str, CallError> = try p.call_text("says", "private-message")
+        assert refused == .Err(CallError.Plugin { message: "private-message", code: 1 })
+        let missing: Result<str, CallError> = try p.call_text("private-name", "")
+        assert missing is .Err(CallError.NoFunction { .. })
+        let lines = Seen.lines()
+        assert lines.len() == 12
+        let start = "plugin_id=$id sequence=1"
+        let end = "$start outcome=success elapsed_ns=${first.elapsed_ns} fuel_consumed=${first.fuel_consumed ?? 0} memory_bytes=65536"
+        assert lines[0] == "begin extism.call extism.call $start"
+        assert lines[1] == "extism.call Level.Info started $start"
+        assert lines[2] == "extism.call Level.Info finished $end"
+        assert lines[3] == "end SpanStatus.Ok $end"
+        assert lines[6].contains("Level.Warn finished plugin_id=$id sequence=2 outcome=plugin_error")
+        assert lines[7].contains("end SpanStatus.Error")
+        assert lines[10].contains("sequence=3 outcome=no_function")
+        for line in lines { assert !line.contains("private-") && !line.contains("unexpected") }
+    }
+}
+
+test "observability respects log filters when the host declines spans" {
+    provide { Live, Recorder } {
+        let p = Plugin.open(edge(), [], TRACE_CALLS)?
+        defer Plugin.close(move p)
+        let _ = p.call_text("echo", "private")?
+        let result: Result<str, CallError> = try p.call_text("dirty", "")
+        assert result is .Err(CallError.Trap { .. })
+        assert Seen.lines() == ["extism.call Level.Warn finished"]
+        assert p.metrics() is .Some(CallMetrics { calls: 2, failures: 1, traps: 1, .. })
+    }
+}
+
+test "observability is off by default and metrics mode sends no logs" {
+    provide { Live, Recorder } {
+        let p = Plugin.open(edge(), [])?
+        defer Plugin.close(move p)
+        assert p.call_text("echo", "hello")? == "hello"
+        let bad: Result<str, CallError> = try p.call_text("says", "none")
+        assert bad is .Err(CallError.Plugin { .. })
+        assert p.last_call().is_some() && p.metrics() == .None && p.last_event() == .None
+        let other = Plugin.open(edge(), [], MEASURE)?
+        defer Plugin.close(move other)
+        let failed: Result<str, CallError> = try other.call_text("dirty", "")
+        assert failed is .Err(CallError.Trap { .. })
+        assert other.metrics() is .Some(CallMetrics { calls: 1, traps: 1, failures: 1, .. })
+        assert Seen.lines().is_empty()
+    }
+}
+
+test "observability records one outcome per call including invalid JSON and guest failures" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge().with_fuel(500_000), [], MEASURE)?
+        defer Plugin.close(move p)
+        assert p.metrics() == .Some(CallMetrics {}) && p.last_event() == .None
+        assert p.call_json<i64, i64>("echo", 8)? == 8
+        let .Some(first) = p.last_event() else { assert false; return }
+        assert first.sequence == 1 && first.outcome == .Success && first.stats.plugin_id == p.id()
+        assert p.last_call() == .Some(first.stats)
+        let bad: Result<i64, CallError> = try p.call_json<str, i64>("echo", "wrong")
+        assert bad is .Err(CallError.BadOutput { .. })
+        let .Some(second) = p.last_event() else { assert false; return }
+        assert second.sequence == 2 && second.outcome == .BadOutput
+        let .Some(summary) = p.metrics() else { assert false; return }
+        assert summary.calls == 2 && summary.failures == 1
+        assert summary.elapsed_ns == first.stats.elapsed_ns + second.stats.elapsed_ns
+        assert summary.fuel_consumed == .Some((first.stats.fuel_consumed ?? 0) + (second.stats.fuel_consumed ?? 0))
+        assert summary.peak_memory_bytes == .Some(65_536)
+        for (name, expected) in [
+            ("missing", CallOutcome.NoFunction), ("takes", CallOutcome.BadSignature)
+            ("code7", CallOutcome.PluginError), ("dirty", CallOutcome.Trap), ("spin", CallOutcome.OutOfFuel)
+        ] {
+            let failed: Result<Vec<u8>, CallError> = try p.call(name, [])
+            assert failed is .Err(_)
+            assert p.last_event() is .Some(event) && event.outcome == expected
+        }
+        assert p.metrics() is .Some(CallMetrics { calls: 7, failures: 6, traps: 1, out_of_fuel: 1, .. })
+    }
+}
+
+test "observability preserves custom host errors, cancellation and multi-result calls" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(SHOUT)), [HostFn.block("shout")], TRACE_CALLS)?
+        defer Plugin.close(move p)
+        let failed = p.call_with<str>("run", [], { _c => fail Mine.No }) catch {
+            Mine.No => std.bytes.of_str("host error")
+            _ => ?
+        }
+        assert failed == std.bytes.of_str("host error")
+        assert p.last_event() is .Some(CallEvent { outcome: .HostError, .. })
+        let handle = p.cancel_handle()
+        defer CancelHandle.close(move handle)
+        let cancelled: Result<Vec<u8>, CallError> = try p.call_with("run", [], { _c =>
+            assert handle.token().cancel()
+            "cancelled"
+        })
+        assert cancelled == .Err(CallError.Cancelled)
+        assert p.last_event() is .Some(CallEvent { outcome: .Cancelled, .. })
+        let answer = p.call_with_results("run", [], { _c => [Value.Block { data: [65] }] })?
+        assert answer == [65u8]
+        assert p.last_event() is .Some(CallEvent { outcome: .Success, sequence: 3, .. })
+        assert p.metrics() is .Some(CallMetrics { calls: 3, failures: 2, cancellations: 1, fuel_consumed: .None, peak_memory_bytes: .None, .. })
+    }
+}
+
+test "observability counts refused environment calls without exposing request data" {
+    provide { Live, Monitor } {
+        let p = Plugin.open(env().with_max_var_bytes(0), [], TRACE_CALLS)?
+        defer Plugin.close(move p)
+        let full: Result<str, CallError> = try p.call_text("set", "kprivate-value")
+        assert full is .Err(CallError.VarsFull { .. })
+        assert p.last_event() is .Some(CallEvent { outcome: .VarsFull, .. })
+        let denied: Result<str, CallError> = try p.call_text("send", r#"{"url":"https://private-host.test/"}"#)
+        assert denied is .Err(CallError.HttpNotAllowed { .. })
+        assert p.last_event() is .Some(CallEvent { outcome: .HttpError, .. })
+        assert p.metrics() is .Some(CallMetrics { calls: 2, failures: 2, .. })
+        let lines = Seen.lines()
+        assert lines.len() == 8
+        assert lines[2].contains("outcome=vars_full") && lines[6].contains("outcome=http_error")
+        for line in lines { assert !line.contains("private-") }
+    }
+}
+
+test "observability distinguishes zero from a missing sample and saturates totals" {
+    let totals = CallMetrics {}
+    let missing = CallStats { plugin_id: 1, elapsed_ns: 1, fuel_consumed: .None, memory_bytes: .None }
+    record_call(mut totals, .NoFunction, missing)
+    assert totals.fuel_consumed == .None && totals.peak_memory_bytes == .None
+    record_call(mut totals, .Success, CallStats { plugin_id: 1, elapsed_ns: 1, fuel_consumed: .Some(0), memory_bytes: .Some(0) })
+    assert totals.fuel_consumed == .Some(0) && totals.peak_memory_bytes == .Some(0)
+    record_call(mut totals, .Success, CallStats {
+        plugin_id: 1, elapsed_ns: std.u64.MAX, fuel_consumed: .Some(std.u64.MAX), memory_bytes: .Some(65_536)
+    })
+    record_call(mut totals, .Success, CallStats { plugin_id: 1, elapsed_ns: 1, fuel_consumed: .Some(1), memory_bytes: .Some(0) })
+    record_call(mut totals, .NoFunction, missing)
+    assert totals.elapsed_ns == std.u64.MAX && totals.fuel_consumed == .Some(std.u64.MAX)
+    assert totals.peak_memory_bytes == .Some(65_536)
+}
+
+test "observability keeps totals per worker and clears the last event on reset" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(edge().with_timeout_ms(100), MEASURE)?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        pool.token().try_with({ mut p =>
+            let spin: Result<str, CallError> = try p.call_text("spin", "")
+            assert spin == .Err(CallError.Timeout { after_ms: 100 })
+            assert p.last_event() is .Some(CallEvent { outcome: .Timeout, .. })
+        })?
+        pool.token().wait_with(50, { mut p =>
+            assert p.last_event() == .None
+            assert p.metrics() is .Some(CallMetrics { calls: 1, timeouts: 1, failures: 1, .. })
+            let _ = p.call_text("echo", "ok")?
+            assert p.last_event() is .Some(CallEvent { sequence: 2, .. })
+        })?
+        let other = code.instantiate([])?
+        defer Plugin.close(move other)
+        assert other.metrics() == .Some(CallMetrics {}) && other.last_event() == .None
+    }
+}

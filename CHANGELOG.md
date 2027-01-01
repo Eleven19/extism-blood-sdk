@@ -9,6 +9,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Use `PoolToken.wait_with` to wait for an idle plug-in with a time limit. Cancelling the task scope stops the wait.
 - Read worker occupancy, waiting requests, acquisitions, immediate refusals, timeouts and cancellations with
   `PluginPool.stats()` or `PoolToken.stats()`.
+- Set `EngineConfig.observability` to `.Metrics` to read call totals and the last outcome for each plug-in.
+  Use `.Trace` to also send spans and structured events to `std.Log`. Both options exclude guest data and error messages.
 
 ## [0.7.0] - 2027-01-01
 

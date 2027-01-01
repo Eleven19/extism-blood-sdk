@@ -1,0 +1,158 @@
+/// Optional measurements and traces for the host. Events contain no guest data or error messages.
+namespace extism
+
+/// Select the measurements to collect for each instance.
+@derive(Copy, Eq, Show)
+pub enum Observability {
+    Off
+    /// Keep a local summary and the last event.
+    Metrics
+    /// Also send a span and two structured log events to the host's std.Log layer.
+    Trace
+}
+
+/// The result seen by the caller. HostError includes a failed callback or an invalid host reply.
+@derive(Copy, Eq, Show)
+pub enum CallOutcome {
+    Success
+    PluginError
+    Trap
+    Timeout
+    Cancelled
+    OutOfFuel
+    NoFunction
+    BadSignature
+    BadOutput
+    HostError
+    VarsFull
+    HttpError
+}
+
+/// Stable value for the outcome field in a trace or metric.
+pub fn CallOutcome.label(outcome: CallOutcome) -> str {
+    match outcome {
+        .Success => "success"
+        .PluginError => "plugin_error"
+        .Trap => "trap"
+        .Timeout => "timeout"
+        .Cancelled => "cancelled"
+        .OutOfFuel => "out_of_fuel"
+        .NoFunction => "no_function"
+        .BadSignature => "bad_signature"
+        .BadOutput => "bad_output"
+        .HostError => "host_error"
+        .VarsFull => "vars_full"
+        .HttpError => "http_error"
+    }
+}
+
+/// One completed call. Pair sequence with stats.plugin_id to identify the call.
+@derive(Copy, Eq, Show)
+pub struct CallEvent {
+    pub sequence: u64
+    pub outcome: CallOutcome
+    pub stats: CallStats
+}
+
+/// Totals for one open plug-in, including all requests on the same pool worker.
+/// Counters saturate at the largest u64. Missing measurements stay absent.
+@derive(Eq, Show)
+pub struct CallMetrics {
+    pub calls: u64 = 0
+    pub failures: u64 = 0
+    pub traps: u64 = 0
+    pub timeouts: u64 = 0
+    pub cancellations: u64 = 0
+    pub out_of_fuel: u64 = 0
+    pub elapsed_ns: u64 = 0
+    pub fuel_consumed: Option<u64> = .None
+    /// Largest observed size of the main memory export at the end of a call.
+    pub peak_memory_bytes: Option<u64> = .None
+}
+
+/// Read the counters for this instance. A reset keeps the counters. Off by default.
+pub fn Plugin.metrics(p: Plugin) -> Option<CallMetrics> {
+    if p.state.observability == .Off { .None } else { .Some(p.state.metrics.clone()) }
+}
+
+/// Copy the most recent event before the next call or reset. Requires Metrics or Trace.
+pub fn Plugin.last_event(p: Plugin) -> Option<CallEvent> { p.state.last_event }
+
+priv fn classify(error: CallError) -> CallOutcome {
+    match error {
+        .Plugin { .. } => .PluginError
+        .Trap { .. } => .Trap
+        .Timeout { .. } => .Timeout
+        .Cancelled => .Cancelled
+        .OutOfFuel => .OutOfFuel
+        .NoFunction { .. } => .NoFunction
+        .BadSignature { .. } => .BadSignature
+        .BadOutput { .. } => .BadOutput
+        .BadReply { .. } => .HostError
+        .VarsFull { .. } => .VarsFull
+        .HttpNotAllowed { .. } | .Http { .. } => .HttpError
+    }
+}
+
+priv fn record_call(mut m: CallMetrics, outcome: CallOutcome, stats: CallStats) {
+    m.calls = m.calls.saturating_add(1)
+    if outcome != .Success { m.failures = m.failures.saturating_add(1) }
+    match outcome {
+        .Trap => m.traps = m.traps.saturating_add(1)
+        .Timeout => m.timeouts = m.timeouts.saturating_add(1)
+        .Cancelled => m.cancellations = m.cancellations.saturating_add(1)
+        .OutOfFuel => m.out_of_fuel = m.out_of_fuel.saturating_add(1)
+        _ => ()
+    }
+    m.elapsed_ns = m.elapsed_ns.saturating_add(stats.elapsed_ns)
+    if stats.fuel_consumed is .Some(fuel) {
+        m.fuel_consumed = .Some((m.fuel_consumed ?? 0).saturating_add(fuel))
+    }
+    if stats.memory_bytes is .Some(bytes) {
+        m.peak_memory_bytes = .Some(std.num.max<u64>(m.peak_memory_bytes ?? 0, bytes))
+    }
+}
+
+priv const CALL_TARGET: str = "extism.call"
+
+priv fn begin_call(p: Plugin) -> Option<std.log.SpanOpen> needs { Wasmtime, std.Log } {
+    if p.state.observability != .Trace || !std.Log.enabled(.Info, CALL_TARGET) { return .None }
+    let fields: [std.log.Field; 2] = [
+        .Uint("plugin_id", p.id()), .Uint("sequence", p.state.metrics.calls.saturating_add(1))
+    ]
+    let span = std.Log.begin_span(.Info, CALL_TARGET, .None, CALL_TARGET, fields)
+    std.Log.log(.Info, CALL_TARGET, "started", fields, call_context(span))
+    span
+}
+
+priv fn call_context(span: Option<std.log.SpanOpen>) -> Option<std.log.SpanContext> {
+    match span { .Some(open) => .Some(open.ctx), .None => .None }
+}
+
+// The inner drive has already unwound any suspended host call when this runs.
+priv fn end_call(mut p: Plugin, move span: Option<std.log.SpanOpen>, outcome: CallOutcome) needs { Wasmtime, std.Log } {
+    if p.state.observability != .Off && p.last_call() is .Some(stats) {
+        record_call(mut p.state.metrics, outcome, stats)
+        let event = CallEvent { sequence: p.state.metrics.calls, outcome, stats }
+        p.state.last_event = .Some(event)
+        if p.state.observability == .Trace { emit_call(move span, event); return }
+    }
+    match move span { .Some(open) => std.Log.end_span(move open, .Unset, []), .None => () }
+}
+
+priv fn emit_call(move span: Option<std.log.SpanOpen>, event: CallEvent) needs { std.Log } {
+    let stats = event.stats
+    let ok = event.outcome == .Success
+    let name = event.outcome.label()
+    let fields: [std.log.Field; 6] = [
+        .Uint("plugin_id", stats.plugin_id), .Uint("sequence", event.sequence)
+        .Str("outcome", name), .Uint("elapsed_ns", stats.elapsed_ns)
+        match stats.fuel_consumed { .Some(n) => .Uint("fuel_consumed", n), .None => .Bool("metered", false) }
+        match stats.memory_bytes { .Some(n) => .Uint("memory_bytes", n), .None => .Bool("memory_exported", false) }
+    ]
+    std.Log.log(if ok { .Info } else { .Warn }, CALL_TARGET, "finished", fields, call_context(span))
+    match move span {
+        .Some(open) => std.Log.end_span(move open, if ok { .Ok } else { .Error }, fields)
+        .None => ()
+    }
+}
