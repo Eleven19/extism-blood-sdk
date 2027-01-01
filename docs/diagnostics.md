@@ -4,7 +4,7 @@ If a call takes too long, sample the guest to find the function that keeps runni
 If the call traps, read the Wasm stack to see how it got there.
 For elapsed time, fuel and memory alone, use [call measurements](tasks.md#measure-a-call).
 
-These options are in the development version. The host selects them in
+Use SDK version 0.6.0 or later. The host selects these options in
 [`EngineConfig`](reference.md#engineconfig) when it opens or compiles a plug-in.
 All three are off by default. A JSON manifest cannot turn them on.
 

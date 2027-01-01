@@ -20,7 +20,7 @@ You need Blood 0.0.30, and `clang` from LLVM 22. The SDK works on Linux x86-64, 
 ```sh
 blood new hello
 cd hello
-blood pkg add github:Eleven19/extism-blood-sdk@v0.5.0 --path core --name extism --caps Fs --allow-ffi
+blood pkg add github:Eleven19/extism-blood-sdk@v0.6.0 --path core --name extism --caps Fs --allow-ffi
 curl -LO https://github.com/extism/plugins/releases/download/v1.1.1/count_vowels.wasm
 ```
 
@@ -64,7 +64,7 @@ A plug-in cannot send requests until you do three things:
 1. Add the second package. The command stops, and prints `Grant` lines. Copy them into `package.blood`, and run the command again:
 
    ```sh
-   blood pkg add github:Eleven19/extism-blood-sdk@v0.5.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
+   blood pkg add github:Eleven19/extism-blood-sdk@v0.6.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
    ```
 
 2. Write `extism.http.Live` in place of `extism.Live`.
@@ -83,7 +83,7 @@ open <http://localhost:8080>.
 
 ## What it supports
 
-| Extism feature | Version 0.5.0 |
+| Extism feature | Version 0.6.0 |
 | --- | --- |
 | Calls with bytes, text and JSON | Yes |
 | Manifest in Extism's JSON form | Yes, with files, base64 data and optional downloads |
@@ -99,12 +99,11 @@ open <http://localhost:8080>.
 | Compile once and open many instances | Yes, with `CompiledPlugin` |
 | [Plug-in pools](docs/tasks.md#limit-concurrent-requests-with-a-pool) | Limit concurrent requests and reset each guest after use |
 | [Call measurements](docs/tasks.md#measure-a-call) | Get the plug-in ID, elapsed time, fuel use and size of the exported main memory |
+| [Engine settings](docs/tasks.md#keep-compiled-code-between-runs) | Cache compiled code on disk, select an optimization level and control parallel compilation |
+| [Profiling and debugging](docs/diagnostics.md) | Sample guest calls, inspect Wasm stack traces and generate native debug information |
 | Haskell | Calls `hs_init(0, 0)` after reactor initialization |
 
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
-
-The development version also lets the host [keep compiled code between runs](docs/tasks.md#keep-compiled-code-between-runs)
-and select Wasmtime compiler settings. You can [profile a slow call or inspect a trap](docs/diagnostics.md).
 
 ## Develop
 

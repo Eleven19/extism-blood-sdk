@@ -37,7 +37,7 @@ defer extism.Plugin.close(move second)
 
 ## Keep compiled code between runs
 
-This feature requires the development version after 0.5.0. If your program often starts with the same
+Use SDK version 0.6.0 or later. If your program often starts with the same
 modules, Wasmtime can save compiled code on disk. Each instance still starts with fresh memory and variables.
 For repeated calls in one process, keep the compiled plug-in open as shown above.
 
