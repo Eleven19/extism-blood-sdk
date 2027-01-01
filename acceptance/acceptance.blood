@@ -1,9 +1,12 @@
-/// Calls functions of one plug-in and prints a line for each call: `acceptance MANIFEST INPUT [--wasi] FUNCTION...`.
+/// Prints a line for each call: `acceptance MANIFEST INPUT [--wasi|--pool] FUNCTION...`.
 ///
-/// `scripts/reference.c` does the same with `libextism`, and `scripts/acceptance.sh` compares the lines.
+/// `scripts/reference.c` does the same with `libextism`, except for the SDK's pool mode.
 namespace acceptance
 
-fn line(result: Result<Vec<u8>, extism.CallError>) -> str {
+fn call_line(mut plugin: extism.Plugin, name: str, input: [u8]) -> str
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    let result: Result<Vec<u8>, extism.CallError> = try plugin.call_with(name, input, { call => std.text.upper(call.text()?) })
     match result {
         .Ok(output) => "ok ${std.text.from_utf8_lossy(output)}"
         .Err(extism.CallError.Plugin { message, .. }) => "error $message"
@@ -11,19 +14,33 @@ fn line(result: Result<Vec<u8>, extism.CallError>) -> str {
     }
 }
 
-pub fn main() fails { std.sys.IoError, extism.LoadError } {
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.PoolError } {
     provide { std.sys.Host, std.Log.Null, extism.http.Unrestricted } {
         let args = std.os.args()
         let manifest = extism.Manifest.from_json(std.text.from_utf8_lossy(std.sys.Fs.read(args[0])?))?.with_response_headers()
+        let input = std.bytes.of_str(args[1])
+        let functions = [extism.HostFn.block("shout")]
+        if args[2] == "--pool" {
+            // Reuse the same worker so that each call tests the reset after the previous request.
+            let code = extism.CompiledPlugin.new(move manifest)?
+            defer extism.CompiledPlugin.close(move code)
+            let pool = extism.PluginPool.new(code, functions, 1)?
+            defer extism.PluginPool.close(move pool)
+            let token = pool.token()
+            for i in 3..args.len() {
+                let output = token.try_with({ mut p => call_line(mut p, args[i], input) })?
+                std.sys.Stdio.write_out("$output\n")?
+            }
+            return
+        }
         let wasi = args[2] == "--wasi"
         if wasi { manifest = manifest.with_wasi() }
-        let plugin = extism.Plugin.open(move manifest, [extism.HostFn.block("shout")])?
+        let plugin = extism.Plugin.open(move manifest, functions.to_vec())?
         defer extism.Plugin.close(move plugin)
-        let input = std.bytes.of_str(args[1])
         let first: u64 = if wasi { 3 } else { 2 }
         for i in first..args.len() {
-            let result: Result<Vec<u8>, extism.CallError> = try plugin.call_with(args[i], input, { call => std.text.upper(call.text()?) })
-            std.sys.Stdio.write_out("${line(result)}\n")?
+            let output = call_line(mut plugin, args[i], input)
+            std.sys.Stdio.write_out("$output\n")?
         }
     }
 }

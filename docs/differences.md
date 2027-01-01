@@ -37,6 +37,8 @@ This page compares the source of this SDK with Extism 1.42.0. The features below
 A test compares these with Extism's own library, which uses the Rust SDK:
 
 - The input, the output, and the error message.
+- The running total across two calls to a Rust plug-in with a custom set of vowels.
+- A C plug-in that returns part of its input, accepts empty input and handles a new call after an error.
 - The config and the variables from call to call, and what occurs without variables.
 - HTTP requests to an allowed server, an answer 404, a body that is too large, and a server that is not allowed.
 - A trap, a time limit, and a function that is not there.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the example plug-ins of the PDK in this SDK and in other Extism hosts, and compares the lines:
+# Runs Blood, Rust and C plug-ins in this SDK and in other Extism hosts, and compares the lines:
 #   - libextism, which uses Wasmtime. Set LIBEXTISM to the directory that has extism.h and the library.
 #   - the Extism CLI, which uses wazero. Set EXTISM if it is not on PATH.
 # Without them, that part is skipped, but not in CI. The same is true for a Python without TLS 1.3, which PYTHON
@@ -39,6 +39,8 @@ need() {
 }
 
 # --- Programs and plug-ins ---
+
+"$python" scripts/guest_fixtures.py "$work"
 
 if [ -z "${PDK:-}" ]; then
   PDK=$work/pdk
@@ -147,6 +149,24 @@ if [ -n "$libextism" ]; then
   diff "$work/other" "$work/sdk" && [ -d "$work/writable/new" ] || fail "WASI writable folder in libextism"
 fi
 
+# Rust PDK: the configuration selects the vowels and a variable keeps the running total.
+manifest rust count_vowels '"config":{"vowels":"o"}'
+first='ok {"count":2,"total":2,"vowels":"o"}'
+second='ok {"count":2,"total":4,"vowels":"o"}'
+same "Rust, config and variables" rust 'Hello, World!' count_vowels count_vowels
+expect "Rust, config and variables" "$first"$'\n'"$second"
+sdk rust 'Hello, World!' --pool count_vowels count_vowels
+expect "Rust, pool resets variables and keeps config" "$first"$'\n'"$first"
+
+# C PDK: pass an input slice back to the host, then test recovery after an error.
+manifest c-guest c_guest
+same "C, input slice" c-guest '[Hello, World!]' unwrap
+expect "C, input slice" 'ok Hello, World!'
+same "C, error and next call" c-guest 'Hello, World!' unwrap wrap
+expect "C, error and next call" $'error expected brackets\nok [Hello, World!]'
+same "C, empty input" c-guest '' wrap
+expect "C, empty input" 'ok []'
+
 manifest greet greet
 same "greet" greet '{"name":"Ada"}' greet greet
 expect "greet" $'ok {"greeting":"Hello, Ada!"}\nok {"greeting":"Hello, Ada!"}'
@@ -211,6 +231,8 @@ if command -v "$extism" >/dev/null; then
     [ "ok $(cat "$work/other")" = "$(cat "$work/sdk")" ] || fail "$1: different from the CLI"
     echo "ok: $1, Extism CLI"
   }
+  cli rust count_vowels 'Hello, World!'
+  cli c-guest unwrap '[Hello, World!]'
   cli greet greet '{"name":"Ada"}'
   cli greet-config greet '{"name":"Ada"}'
   cli count count ''
