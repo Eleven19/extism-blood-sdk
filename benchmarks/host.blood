@@ -1,4 +1,4 @@
-/// Compare four ways to run the same four-byte echo request.
+/// Compare ways to run one four-byte echo request. An optional Wasmtime TOML file adds a disk cache case.
 namespace host_bench
 
 priv fn echo() -> extism.Manifest {
@@ -40,6 +40,15 @@ pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError, extis
             defer extism.Plugin.close(move p)
             request(mut p)?
         })?
+        let args = std.os.args()
+        if args.len() == 1 {
+            let engine = extism.EngineConfig { cache: .File { path: args[0].clone() } }
+            measure("cached_open", 51, { =>
+                let p = extism.Plugin.open(echo(), [], engine)?
+                defer extism.Plugin.close(move p)
+                request(mut p)?
+            })?
+        }
         let code = extism.CompiledPlugin.new(echo())?
         defer extism.CompiledPlugin.close(move code)
         measure("instantiate", 201, { =>

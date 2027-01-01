@@ -4,6 +4,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Hosts can enable Wasmtime's disk cache, select an optimization level and control parallel compilation.
+  Pass an optional `EngineConfig` to `Plugin.open` or `CompiledPlugin.new`. The disk cache is off by default.
+
 ## [0.5.0] - 2027-01-01
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
