@@ -4,6 +4,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Use `CompilationCache.Directory { path }` to keep compiled code in a host directory without supplying a TOML file.
+  The SDK creates missing folders. If it cannot create or write the directory, the open fails with `LoadError.Invalid`.
+
 ## [0.8.0] - 2027-01-01
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.

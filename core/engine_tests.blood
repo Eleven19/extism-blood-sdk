@@ -39,6 +39,51 @@ test "engine cache keeps code across opens and gives each guest fresh state" {
     }
 }
 
+test "engine cache directory creates nested folders and leaves only the cache" {
+    provide { Live, std.Log.Null, std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.new()?
+        defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
+        let name = if std.path.host_flavor() == .Windows { "boat trips\\Ada's café" }
+                   else { "boat trips/\"Ada\"\\café" }
+        let directory = tmp.join(name)?
+        let engine = EngineConfig { cache: .Directory { path: directory.clone() } }
+        let p = Plugin.open(edge(), [], engine)?
+        defer Plugin.close(move p)
+        assert p.call_text("echo", "hello")? == "hello"
+        let entries = std.sys.Fs.list(directory)?
+        assert entries.any({ entry => entry.kind is .Dir })
+        assert !entries.any({ entry => entry.name.starts_with(".extism-") })
+        let settings = std.path.join(directory, "cache.toml")
+        std.sys.write_text(settings, "host settings")?
+        let code = CompiledPlugin.new(edge(), engine)?
+        defer CompiledPlugin.close(move code)
+        let next = code.instantiate([])?
+        defer Plugin.close(move next)
+        assert next.call_text("echo", "again")? == "again"
+        assert std.sys.Fs.read_text(settings)? == "host settings"
+        assert !std.sys.Fs.list(directory)?.any({ entry => entry.name.starts_with(".extism-") })
+    }
+}
+
+test "engine cache directory refuses invalid paths and a file in the way" {
+    provide { Live, std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.new()?
+        defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
+        let file = tmp.join("file")?
+        std.sys.write_text(file, "keep")?
+        for path in ["", "a\x00b", "relative", "C:relative", "\\rooted", file.clone(), tmp.join("file/sub")?] {
+            let engine = EngineConfig { cache: .Directory { path: path.clone() } }
+            let p = CompiledPlugin.new(edge(), engine) catch {
+                LoadError.Invalid { message } => { assert !message.is_empty(); continue }
+                _ => ?
+            }
+            p.close()
+            assert false
+        }
+        assert std.sys.Fs.read_text(file)? == "keep"
+    }
+}
+
 test "engine cache rejects missing and malformed files and invalid paths" {
     provide { Live, std.sys.SystemFs, std.sys.SystemEnv } {
         let tmp = std.r#test.TempDir.new()?

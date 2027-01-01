@@ -110,6 +110,8 @@ open <http://localhost:8080>.
 
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
 
+The development version lets you [select a cache directory](docs/tasks.md#give-the-host-a-directory) without a TOML file.
+
 ## Develop
 
 ```sh
@@ -117,6 +119,7 @@ blood check && blood lint && blood test
 blood test --asan                            # Linux and macOS
 blood test --tsan                            # Linux and macOS
 python3 examples/wasi/check.py               # runs the WASI command and reactor
+python3 scripts/check_cache.py               # opens one new cache from two processes
 blood run --release host_bench.main         # compares ways to run a plug-in
 scripts/acceptance.sh                        # compares with other Extism hosts
 scripts/readme_test.sh                       # follows this README in an empty folder

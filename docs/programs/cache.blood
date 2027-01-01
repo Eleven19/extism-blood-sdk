@@ -1,0 +1,26 @@
+/// Run a guest with an application cache shared across invocations.
+namespace programs.cache
+
+pub fn main() -> u8 fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("Give an absolute path for the cache directory.")
+            return 1
+        }
+        let engine = extism.EngineConfig { cache: .Directory { path: args[0].clone() } }
+        let guest = r#"(module (func (export "check") (result i32) i32.const 0))"#
+        let manifest = extism.Manifest.new(std.bytes.of_str(guest))
+        let p = extism.Plugin.open(move manifest, [], engine) catch {
+            extism.LoadError.Invalid { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 1
+            }
+            _ => ?
+        }
+        defer extism.Plugin.close(move p)
+        let _ = p.call("check", [])?
+        std.sys.Stdio.write_out("Check passed.\n")?
+        0
+    }
+}
