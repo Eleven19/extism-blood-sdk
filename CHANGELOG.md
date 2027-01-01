@@ -4,6 +4,12 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Use `PoolToken.wait_with` to wait for an idle plug-in with a time limit. Cancelling the task scope stops the wait.
+- Read worker occupancy, waiting requests, acquisitions, immediate refusals, timeouts and cancellations with
+  `PluginPool.stats()` or `PoolToken.stats()`.
+
 ## [0.7.0] - 2027-01-01
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.

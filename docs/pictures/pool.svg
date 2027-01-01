@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 292">
+<rect class="p-shadow" x="10" y="12" width="580" height="268" rx="16"/>
+<rect class="p-room-host" x="6" y="8" width="580" height="268" rx="16"/>
+<text class="p-mid" x="88" y="39">New request</text>
+<rect class="p-card" x="30" y="56" width="116" height="162" rx="14"/>
+<use href="#cast-host" x="45" y="63" width="86" height="111"/>
+<text class="p-mid" x="88" y="198">Wait 50 ms</text>
+<path class="p-line-answer" d="M146 139H210" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-room-plug" x="216" y="50" width="142" height="178" rx="14"/>
+<text class="p-mid" x="287" y="35">Pool of two</text>
+<use href="#cast-plugin" x="228" y="60" width="49" height="65"/>
+<use href="#cast-plugin" x="228" y="147" width="49" height="65"/>
+<text class="p-mid" x="312" y="100">Busy</text>
+<text class="p-mid" x="312" y="186">Busy</text>
+<path class="p-line-answer" d="M358 91H415" marker-end="url(#cast-to-plugin)"/>
+<path class="p-line-ask p-dash" d="M358 183H415" marker-end="url(#cast-to-host)"/>
+<rect class="p-card" x="421" y="50" width="146" height="80" rx="12"/>
+<text class="p-mid" x="494" y="80">Worker free</text>
+<text class="p-mid p-answer" x="494" y="108">Start call</text>
+<rect class="p-card" x="421" y="143" width="146" height="80" rx="12"/>
+<text class="p-mid" x="494" y="173">Time is up</text>
+<text class="p-mid p-ask" x="494" y="202">Timeout</text>
+<text class="p-mid p-quiet" x="296" y="256">The wait limit applies before the call starts.</text>
+</svg>

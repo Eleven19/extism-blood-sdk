@@ -32,7 +32,7 @@ priv fn measure(name: str, count: u64, run: () -> () fails E)
     std.sys.Stdio.write_out("$name,$count,$median,$p95\n")?
 }
 
-pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError, extism.PoolError } {
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError, extism.PoolError, extism.PoolWaitError } {
     provide { std.sys.Host, std.Log.Null, extism.Live } {
         std.sys.Stdio.write_out("case,samples,median_ns,p95_ns\n")?
         measure("open", 51, { =>
@@ -61,6 +61,9 @@ pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError, extis
         let token = pool.token()
         measure("pool", 201, { =>
             token.try_with({ mut p => request(mut p)? })?
+        })?
+        measure("pool_wait", 201, { =>
+            token.wait_with(50, { mut p => request(mut p)? })?
         })?
         let warm = code.instantiate([])?
         defer extism.Plugin.close(move warm)

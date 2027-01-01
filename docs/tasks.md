@@ -99,6 +99,43 @@ The closure can make several calls to the same plug-in. Before it returns the wo
 memory, variables and WASI input. The config, folder permissions and plug-in ID stay the same.
 Changes to files and external services remain. Keep cancellation handles inside the request that created them.
 
+## Wait for a worker
+
+The development version adds `wait_with` and `stats`. Use `wait_with` when you can wait
+for a busy worker. Set the maximum wait in milliseconds. Zero allows only an immediate start.
+Use `try_with` if you already handle `PoolError.Busy`.
+
+![A request arrives while both workers are busy. The request can start when one worker returns.
+If the wait expires first, the request leaves without calling the plug-in.](pictures/pool.svg)
+
+```blood docs/snippets/tasks.blood#count_after_wait
+```
+
+This request waits up to 50 ms. The pool returns `PoolWaitError.Timeout` if no worker becomes
+available in time. If the task scope is cancelled while the request waits, the pool returns
+`PoolWaitError.Cancelled`. In either case the closure does not run.
+
+The wait ends when the request gets a worker. Set [a separate time limit](limits.md#time) on the
+manifest for each call. To stop a call that has already started, use [a cancellation handle](#stop-a-call).
+Avoid waiting for a second worker while you hold the only worker in a pool.
+
+## Read pool statistics
+
+Call `pool.stats()` from the owner or `token.stats()` from a task. Both read the same pool.
+Requests can start and end while you read the counters.
+
+| Field | Meaning |
+| --- | --- |
+| `capacity` | Total number of workers |
+| `idle`, `in_use` | Workers available and workers on loan |
+| `waiting` | Requests waiting for a worker |
+| `acquired` | Requests that got a worker, including requests that later failed |
+| `busy` | Immediate refusals from `try_with` |
+| `timed_out`, `cancelled` | Requests that stopped waiting because of the time limit or cancellation |
+
+The last three rows show totals since the pool opened. A request can call several guest functions.
+Use [call measurements](#measure-a-call) for the cost of one call.
+
 ## Run a batch
 
 Give the batch a pool of its own. Use `std.tasks.PoolTasks` and limit the number of tasks to the
@@ -120,7 +157,7 @@ or after a reset. Each call replaces the previous measurement, including a faile
 | `fuel_consumed` | Call fuel, excluding initialization. Absent when fuel is off |
 | `memory_bytes` | Size of the main module's memory named `memory`, if exported. Other memories and host allocations are excluded |
 
-To compare the cost of the four ways to call a plug-in, run this command from the repository root.
+To compare the cost of different ways to call a plug-in, run this command from the repository root.
 
 ```sh
 blood run --release host_bench.main
@@ -128,8 +165,9 @@ blood run --release host_bench.main
 
 The benchmark checks the same four-byte echo reply each time. It skips five warm-up requests per case
 and prints the median and 95th percentile in nanoseconds. It measures one request at a time.
-`open` includes compilation, `instantiate` reuses the compiled code, `pool` also reuses a worker and
-`warm_call` also keeps guest state. The first three cases include cleanup. Use the same machine and
+`open` includes compilation and `instantiate` reuses the compiled code. The `pool` and `pool_wait`
+cases reuse a worker and include cleanup. They compare `try_with` and `wait_with` when a worker is idle.
+`warm_call` keeps guest state between requests. Use the same machine and
 build settings to compare runs.
 
 To add a `cached_open` case, run `blood run --release host_bench.main -- cache.toml`.

@@ -8,10 +8,46 @@ pub enum PoolError {
     Busy
 }
 
+/// Why a request stopped waiting for a worker. The request closure has not run.
+@derive(Copy, Eq, Show)
+pub enum PoolWaitError {
+    Timeout
+    Cancelled
+}
+
+/// Pool occupancy and cumulative request counts. Concurrent requests can change the counts during a read.
+@derive(Copy, Eq, Show)
+pub struct PoolStats {
+    pub capacity: u64
+    pub idle: u64
+    pub in_use: u64
+    pub waiting: u64
+    /// Requests that obtained a worker, including those whose closure failed.
+    pub acquired: u64
+    /// Immediate refusals by [[PoolToken.try_with]].
+    pub busy: u64
+    pub timed_out: u64
+    pub cancelled: u64
+}
+
+priv struct PoolCounters {
+    priv waiting: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    priv acquired: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    priv busy: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    priv timed_out: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    priv cancelled: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+}
+
+// Atomic operations require a direct borrow of the cell.
+priv fn pool_count(cell: std.sync.Atomic<u64>) -> u64 { cell.load(.Relaxed) }
+priv fn pool_increment(cell: std.sync.Atomic<u64>) { let _ = cell.fetch_add(1, .Relaxed) }
+priv fn pool_done_waiting(c: PoolCounters) { let _ = c.waiting.fetch_sub(1, .Relaxed) }
+
 /// A fixed set of open plug-ins. Each has a worker thread and shares the compiled modules.
 pub linear struct PluginPool {
     priv idle: std.sync.Channel<Plugin>
     priv size: u64
+    priv counters: PoolCounters = PoolCounters {}
 }
 
 /// Opens `size` instances with the same host functions. You can then close the compiled plug-in.
@@ -35,17 +71,91 @@ pub fn PluginPool.capacity(pool: PluginPool) -> u64 { pool.size }
 @derive(Copy)
 pub struct PoolToken {
     priv idle: view std.sync.Channel<Plugin>
+    priv size: u64
+    priv counters: view PoolCounters
 }
 
 /// Lends access to the pool without transferring ownership.
-pub fn PluginPool.token(pool: PluginPool) -> PoolToken { PoolToken { idle: pool.idle } }
+pub fn PluginPool.token(pool: PluginPool) -> PoolToken {
+    PoolToken { idle: pool.idle, size: pool.size, counters: pool.counters }
+}
+
+/// Read the current occupancy and totals since the pool opened.
+pub fn PluginPool.stats(pool: PluginPool) -> PoolStats { pool.token().stats() }
+
+/// Read the same measurements as [[PluginPool.stats]] from a scoped task.
+pub fn PoolToken.stats(pool: PoolToken) -> PoolStats {
+    let idle = pool.idle.len()
+    PoolStats {
+        capacity: pool.size, idle, in_use: pool.size - idle
+        waiting: pool_count(pool.counters.waiting)
+        acquired: pool_count(pool.counters.acquired)
+        busy: pool_count(pool.counters.busy)
+        timed_out: pool_count(pool.counters.timed_out)
+        cancelled: pool_count(pool.counters.cancelled)
+    }
+}
 
 /// Borrows an idle plug-in for one request. If none is available, fails with [[PoolError]] immediately.
 /// On success or failure, resets the plug-in before the next request. Keep cancellation handles inside the request.
 pub fn PoolToken.try_with<T: std.Storable>(pool: PoolToken, run: (mut Plugin) -> T fails E) -> T
     needs { Wasmtime } fails { PoolError, E }
 {
-    let .Ok(p) = pool.idle.try_recv() else { fail PoolError.Busy }
+    let .Ok(p) = pool.idle.try_recv() else {
+        pool_increment(pool.counters.busy)
+        fail PoolError.Busy
+    }
+    pool.run_request(move p, run)?
+}
+
+/// Wait up to timeout_ms for an idle plug-in. Zero permits only an immediate acquisition.
+/// Cancelling the task scope stops the wait. Use the manifest to limit the call itself.
+pub fn PoolToken.wait_with<T: std.Storable>(pool: PoolToken, timeout_ms: u32, run: (mut Plugin) -> T fails E) -> T
+    needs { Wasmtime } fails { PoolWaitError, E }
+{
+    let p = pool.acquire(timeout_ms)?
+    if std.tasks.scope_cancelled() {
+        pool.put_back(move p)
+        pool_increment(pool.counters.cancelled)
+        fail PoolWaitError.Cancelled
+    }
+    pool.run_request(move p, run)?
+}
+
+priv fn PoolToken.acquire(pool: PoolToken, timeout_ms: u32) -> Plugin fails { PoolWaitError } {
+    if std.tasks.scope_cancelled() {
+        pool_increment(pool.counters.cancelled)
+        fail PoolWaitError.Cancelled
+    }
+    match pool.idle.try_recv() {
+        .Ok(p) => return p
+        .Err(_) => ()
+    }
+    if timeout_ms == 0 {
+        pool_increment(pool.counters.timed_out)
+        fail PoolWaitError.Timeout
+    }
+    pool_increment(pool.counters.waiting)
+    defer { pool_done_waiting(pool.counters) }
+    // Only the owner can close the channel, after every borrower returns.
+    // Blood reports a cancelled channel wait as Closed.
+    match pool.idle.recv_timeout(timeout_ms.to_u64() * 1_000_000) {
+        .Ok(p) => p
+        .Err(.Closed) => {
+            pool_increment(pool.counters.cancelled)
+            fail PoolWaitError.Cancelled
+        }
+        .Err(.Timeout) => {
+            pool_increment(pool.counters.timed_out)
+            fail PoolWaitError.Timeout
+        }
+    }
+}
+
+priv fn PoolToken.run_request<T: std.Storable>(pool: PoolToken, move p: Plugin, run: (mut Plugin) -> T fails E) -> T
+    needs { Wasmtime } fails E
+{
+    pool_increment(pool.counters.acquired)
     defer {
         p.reset()
         p.restore_config()

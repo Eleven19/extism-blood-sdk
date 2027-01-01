@@ -164,6 +164,8 @@ test "reads call statistics inside a pool request" {
         let token = pool.token()
         let (answer, stats) = counted(token, "coffee")?
         assert answer == "3"
+        assert count_after_wait(token, "tea")? == "2"
+        assert pool.stats().acquired == 2 && pool.stats().idle == 2
         let .Some(sample) = stats else { assert false; return }
         assert (sample.fuel_consumed ?? 0) > 0
     }
