@@ -110,7 +110,7 @@ empty value and no value.
 
 Never put a secret into the config if you do not trust the plug-in.
 
-In the development version, call `plugin.set_config("greeting", "Welcome")` between calls.
+With SDK version 0.7.0 or later, call `plugin.set_config("greeting", "Welcome")` between calls.
 Only that instance sees the change. Use `plugin.remove_config("greeting")` to hide the key.
 Use `plugin.restore_config()` to restore all settings from the manifest.
 

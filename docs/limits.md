@@ -52,7 +52,7 @@ The limit is for each memory, and not for all together. It also applies to each 
 
 ## Limit the number of resources
 
-In the development version, the host can set three limits in [`EngineConfig`](reference.md#engineconfig).
+With SDK version 0.7.0 or later, the host can set three limits in [`EngineConfig`](reference.md#engineconfig).
 Each open plug-in has its own Wasmtime store. The limits apply to the kernel, the main module
 and all linked modules together. An unset limit uses the Wasmtime default.
 

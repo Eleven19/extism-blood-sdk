@@ -31,7 +31,7 @@ If the output does not fit the type, the call fails with `BadOutput`.
 ```blood docs/snippets/calls.blood#best
 ```
 
-`has(name)` tells you if a function exists. In the development version, use `can_call(name)`
+`has(name)` tells you if a function exists. With SDK version 0.7.0 or later, use `can_call(name)`
 to check that the function also takes no parameters and returns either nothing or one `i32`.
 The SDK passes the input and output through Extism memory.
 
