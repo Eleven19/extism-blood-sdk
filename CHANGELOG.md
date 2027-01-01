@@ -8,6 +8,9 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Hosts can enable Wasmtime's disk cache, select an optimization level and control parallel compilation.
   Pass an optional `EngineConfig` to `Plugin.open` or `CompiledPlugin.new`. The disk cache is off by default.
+- Hosts can profile a call and inspect a Wasm stack trace with
+  `Plugin.last_profile` and `Plugin.last_trace`. They can also enable native debug information.
+  Each option is off by default.
 
 ## [0.5.0] - 2027-01-01
 

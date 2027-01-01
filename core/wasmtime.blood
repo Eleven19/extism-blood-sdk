@@ -14,7 +14,11 @@ priv struct RawCancel { priv raw: u64 }
 /// Wasmtime, which runs the Wasm code of plug-ins. Only this package can call its functions.
 pub shareable extern service Wasmtime {
     priv fn new(max_pages: i64, metered: bool, fuel: u64, init_fuel: u64, wasi: bool, output: bool) -> Option<Raw> = "extism_blood_new"
-    priv fn configure(p: Raw, cache: bool, path: [u8], level: u8, parallel: bool) -> bool = "extism_blood_configure"
+    priv fn configure(p: Raw, cache: bool, path: [u8], level: u8, parallel: bool,
+                      debug_info: bool, trace: bool, interval: u32, limit: u32) -> bool = "extism_blood_configure"
+    priv fn profile(p: Raw, mut samples: u32, mut at_limit: bool) -> bool = "extism_blood_profile"
+    priv fn frame(p: Raw, i: u64, mut index: u32, mut offset: u64) -> bool = "extism_blood_frame"
+    priv fn frame_name(p: Raw, i: u64, module: bool, mut out: [u8]) -> u64 = "extism_blood_frame_name"
     priv fn define(p: Raw, module: [u8], name: [u8], params: [u8], results: [u8]) -> bool = "extism_blood_define"
     priv fn preopen(p: Raw, host: [u8], guest: [u8]) -> bool = "extism_blood_preopen"
     priv fn wasi_arg(p: Raw, value: [u8]) -> bool = "extism_blood_wasi_arg"
@@ -64,6 +68,7 @@ priv const FUNCTION: u32 = 2
 priv const MODULE: u32 = 3
 priv const WASI_STDOUT: u32 = 4
 priv const WASI_STDERR: u32 = 5
+priv const PROFILE: u32 = 6
 
 /// Calls `read` first for the length, and then for the bytes.
 priv fn read_all(read: (mut [u8]) -> u64) -> Vec<u8> {

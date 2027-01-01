@@ -1,0 +1,97 @@
+namespace extism
+
+test "diagnostics are off by default" {
+    assert !DEFAULT_ENGINE.debug_info && !DEFAULT_ENGINE.trace_traps && DEFAULT_ENGINE.profiling == .None
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge(), [])?
+        defer Plugin.close(move p)
+        let failed: Result<str, CallError> = try p.call_text("dirty", "")
+        assert failed is .Err(CallError.Trap { .. })
+        assert p.last_trace().is_empty() && p.last_profile() == .None
+    }
+}
+
+test "diagnostics keep a bounded profile after timeout and replace it on the next call" {
+    provide { Live, std.Log.Null } {
+        let settings = EngineConfig { profiling: .Some(ProfileConfig { max_samples: 2 }) }
+        let p = Plugin.open(edge().with_timeout_ms(300), [], settings)?
+        defer Plugin.close(move p)
+        assert p.last_profile() == .None
+        let spin: Result<str, CallError> = try p.call_text("spin", "")
+        assert spin == Result.Err(CallError.Timeout { after_ms: 300 })
+        let .Some(profile) = p.last_profile() else { assert false; return }
+        assert profile.samples == 2 && profile.limit_reached
+        let json = std.text.from_utf8(profile.json)?
+        let _ = std.json.Doc.parse(json)?
+        assert json.contains("\"threads\"") && json.contains("\"samples\"")
+        assert p.last_profile() == .Some(profile)
+        assert p.call_text("echo", "again")? == "again"
+        let .Some(next) = p.last_profile() else { assert false; return }
+        assert std.text.from_utf8(next.json)?.contains("echo")
+        p.reset()
+        assert p.last_profile() == .None
+    }
+}
+
+test "diagnostics keep named trap frames and profiles separate for compiled instances" {
+    provide { Live, std.Log.Null } {
+        let text = r#"(module $tickets (func $reject unreachable) (func (export "run") call $reject) (func (export "ok")))"#
+        let settings = EngineConfig {
+            optimization: .Off, debug_info: true, trace_traps: true
+            profiling: .Some(ProfileConfig { interval_ms: 60000 })
+        }
+        let compiled = CompiledPlugin.new(Manifest.new(std.bytes.of_str(text)), settings)?
+        defer CompiledPlugin.close(move compiled)
+        let p = compiled.instantiate([])?
+        defer Plugin.close(move p)
+        let other = compiled.instantiate([])?
+        defer Plugin.close(move other)
+        let failed: Result<str, CallError> = try p.call_text("run", "")
+        assert failed is .Err(CallError.Trap { .. })
+        let frames = p.last_trace()
+        assert frames.len() == 2
+        assert frames[0].module == "tickets" && frames[0].function == "reject"
+        assert frames[0].function_index == 0 && frames[0].module_offset.is_some()
+        assert frames[1].function_index == 1 && frames[1].function.is_empty()
+        assert p.last_profile() is .Some(GuestProfile { samples: 0, limit_reached: false, .. })
+        assert other.last_trace().is_empty() && other.last_profile() == .None
+        let _ = p.call("ok", [])?
+        assert p.last_trace().is_empty()
+        let again: Result<str, CallError> = try p.call_text("run", "")
+        assert again is .Err(CallError.Trap { .. })
+        p.reset()
+        assert p.last_trace().is_empty() && p.last_profile() == .None
+    }
+}
+
+test "diagnostics reject invalid sampling settings" {
+    provide { Live } {
+        for profile in [ProfileConfig { interval_ms: 0 }, ProfileConfig { max_samples: 0 }, ProfileConfig { max_samples: 10001 }] {
+            let p = CompiledPlugin.new(edge(), EngineConfig { profiling: .Some(profile) }) catch {
+                LoadError.Invalid { message } => { assert !message.is_empty(); continue }
+                _ => ?
+            }
+            p.close()
+            assert false
+        }
+    }
+}
+
+test "diagnostics bound a deep trace and keep only the innermost frames" {
+    provide { Live, std.Log.Null } {
+        let text = r#"(module
+            (func $dive (param i32)
+                (if (i32.eqz (local.get 0)) (then unreachable))
+                (call $dive (i32.sub (local.get 0) (i32.const 1))))
+            (func (export "run") (call $dive (i32.const 80))))"#
+        let settings = EngineConfig { trace_traps: true, optimization: .Off }
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(text)), [], settings)?
+        defer Plugin.close(move p)
+        let failed: Result<str, CallError> = try p.call_text("run", "")
+        assert failed is .Err(CallError.Trap { .. })
+        let trace = p.last_trace()
+        assert trace.len() == 16
+        for frame in trace { assert frame.function == "dive" && frame.module.is_empty() }
+        assert p.last_profile() == .None
+    }
+}
