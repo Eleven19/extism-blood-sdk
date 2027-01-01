@@ -69,6 +69,7 @@ A missing or invalid file gives `LoadError.Invalid`.
 | `profiling` | Off by default. Set a sample interval and a limit for each call |
 | `trace_traps` | Set to `true` to keep the Wasm stack after a trap |
 | `debug_info` | Set to `true` to generate native debug information |
+| `observability` | Use `.Metrics` for call totals or `.Trace` to also send events and spans to `std.Log`. The default is `.Off` |
 
 See [Profiling and debugging](diagnostics.md) for a program that inspects two calls.
 
@@ -149,6 +150,7 @@ got a worker. The inner result tells you if the call succeeded.
 
 Read [`last_call()`](reference.md#pluginlast_call) inside the closure. It has no value before the first call
 or after a reset. Each call replaces the previous measurement, including a failed call.
+To keep totals across requests or trace each call, see [Monitor plug-in calls](observability.md).
 
 | Field | Meaning |
 | --- | --- |

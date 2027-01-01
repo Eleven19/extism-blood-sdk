@@ -18,7 +18,7 @@ pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>, engine:
     needs { Wasmtime } fails { LoadError }
 {
     let raw = compile(manifest, engine)?
-    instantiate(raw, state_of(move manifest), move functions)?
+    instantiate(raw, state_of(move manifest, engine.observability), move functions)?
 }
 
 /// Compiled modules. Each instance gets its own memory, variables, WASI state and limits.
@@ -32,7 +32,7 @@ pub fn CompiledPlugin.new(move manifest: Manifest, engine: EngineConfig = DEFAUL
     needs { Wasmtime } fails { LoadError }
 {
     let raw = compile(manifest, engine)?
-    CompiledPlugin { raw, state: state_of(move manifest) }
+    CompiledPlugin { raw, state: state_of(move manifest, engine.observability) }
 }
 
 /// Opens another instance. It can stay open after you close the compiled plug-in.
@@ -131,6 +131,7 @@ pub fn Plugin.restore_config(mut p: Plugin) { p.state.config_changes = Map.new<s
 /// The next call starts a fresh instance with the same settings, host functions and cancellation handle.
 pub fn Plugin.reset(mut p: Plugin) needs { Wasmtime } {
     Wasmtime.reset(p.raw)
+    p.state.last_event = .None
     p.state.vars = Map.new<str, Vec<u8>>()
     p.state.var_bytes = 0
     p.state.http_status = 0
@@ -267,6 +268,12 @@ pub fn Plugin.call(mut p: Plugin, name: str, input: [u8]) -> Vec<u8>
     p.call_with<Value>(name, input, { c => fail CallError.BadReply { name: c.name.clone() } })?
 }
 
+priv fn plain(mut p: Plugin, name: str, input: [u8], mut outcome: CallOutcome) -> Vec<u8>
+    needs { Wasmtime, Http, std.Log } fails { CallError }
+{
+    drive(mut p, name, input, mut outcome, { _f, c => fail CallError.BadReply { name: c.name.clone() } })?
+}
+
 /// As [[Plugin.call]], with `host` as the answer to all functions of the host.
 ///
 /// `host` is ordinary code: it can use services, change local variables, and fail with an error type
@@ -276,11 +283,16 @@ pub fn Plugin.call_with<R: Reply + std.Storable>(
 ) -> Vec<u8>
     needs { Wasmtime, Http, std.Log } fails { CallError, E }
 {
+    let outcome = CallOutcome.HostError
+    let span = begin_call(p)
+    defer end_call(mut p, move span, outcome)
     let raw = p.raw
-    drive(mut p, name, input, { f, call =>
+    let output = drive(mut p, name, input, mut outcome, { f, call =>
         let value = Reply.value(host(call)?)
         if value is .None { reply(raw, f, [])? } else { reply(raw, f, [move value])? }
     })?
+    outcome = .Success
+    output
 }
 
 /// As [[Plugin.call_with]], with a list of results for each host function.
@@ -290,11 +302,16 @@ pub fn Plugin.call_with_results(
 ) -> Vec<u8>
     needs { Wasmtime, Http, std.Log } fails { CallError, E }
 {
+    let outcome = CallOutcome.HostError
+    let span = begin_call(p)
+    defer end_call(mut p, move span, outcome)
     let raw = p.raw
-    drive(mut p, name, input, { f, call => reply(raw, f, host(call)?)? })?
+    let output = drive(mut p, name, input, mut outcome, { f, call => reply(raw, f, host(call)?)? })?
+    outcome = .Success
+    output
 }
 
-priv fn drive(mut p: Plugin, name: str, input: [u8], host: (HostFn, HostCall) -> i32 fails E) -> Vec<u8>
+priv fn drive(mut p: Plugin, name: str, input: [u8], mut outcome: CallOutcome, host: (HostFn, HostCall) -> i32 fails E) -> Vec<u8>
     needs { Wasmtime, Http, std.Log } fails { CallError, E }
 {
     let raw = p.raw
@@ -303,7 +320,10 @@ priv fn drive(mut p: Plugin, name: str, input: [u8], host: (HostFn, HostCall) ->
     while event == HOST_CALL {
         let module = read_text(raw, MODULE)
         if module == ENV_MODULE {
-            event = answer_env(mut p.state, raw)?
+            event = answer_env(mut p.state, raw) catch { error => {
+                outcome = classify(error)
+                fail error
+            } }
             continue
         }
         let called = read_text(raw, FUNCTION)
@@ -317,22 +337,38 @@ priv fn drive(mut p: Plugin, name: str, input: [u8], host: (HostFn, HostCall) ->
             remaining_ms: if left == std.u64.MAX { .None } else { .Some(left) }
         })?
     }
-    finish(raw, event, name, p.state.timeout_ms)?
+    finish(raw, event, name, p.state.timeout_ms) catch { error => {
+        outcome = classify(error)
+        fail error
+    } }
 }
 
 /// As [[Plugin.call]], for text.
 pub fn Plugin.call_text(mut p: Plugin, name: str, input: str) -> str
     needs { Wasmtime, Http, std.Log } fails { CallError }
 {
-    text_of(p.call(name, std.bytes.of_str(input))?)?
+    let outcome = CallOutcome.HostError
+    let span = begin_call(p)
+    defer end_call(mut p, move span, outcome)
+    let output = plain(mut p, name, std.bytes.of_str(input), mut outcome)?
+    outcome = .BadOutput
+    let text = text_of(move output)?
+    outcome = .Success
+    text
 }
 
 /// As [[Plugin.call]], for types that derive `std.Json`.
 pub fn Plugin.call_json<I: std.Json, O: std.Json>(mut p: Plugin, name: str, input: I) -> O
     needs { Wasmtime, Http, std.Log } fails { CallError }
 {
-    let output = p.call(name, std.bytes.of_str(std.json.encode(input)))?
-    std.json.decode_bytes<O>(output) catch { bad => fail CallError.BadOutput { message: "$bad" } }
+    let outcome = CallOutcome.HostError
+    let span = begin_call(p)
+    defer end_call(mut p, move span, outcome)
+    let output = plain(mut p, name, std.bytes.of_str(std.json.encode(input)), mut outcome)?
+    outcome = .BadOutput
+    let value = std.json.decode_bytes<O>(output) catch { bad => fail CallError.BadOutput { message: "$bad" } }
+    outcome = .Success
+    value
 }
 
 priv fn text_of(move output: Vec<u8>) -> str fails { CallError } {

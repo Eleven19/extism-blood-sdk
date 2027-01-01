@@ -1,0 +1,28 @@
+/// Run three ticket checks with a local trace and a summary.
+namespace programs.monitor
+
+pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError } {
+    let log_config = log.Stderr.Config { min_level: .Info }
+    provide { std.sys.Host, std.Log.Null, log.Stderr(log_config), extism.Live } {
+        let guest = r#"(module
+            (memory (export "memory") 1)
+            (func (export "check") (result i32) i32.const 0)
+            (func (export "broken") unreachable))"#
+        let engine = extism.EngineConfig { observability: .Trace }
+        let manifest = extism.Manifest.new(std.bytes.of_str(guest)).with_fuel(100_000)
+        let p = extism.Plugin.open(move manifest, [], engine)?
+        defer extism.Plugin.close(move p)
+        for name in ["check", "broken", "check"] {
+            p.call(name, []) catch {
+                extism.CallError.Trap { .. } => {
+                    std.sys.Stdio.write_out("The guest trapped. The next call starts a fresh instance.\n")?
+                    continue
+                }
+                _ => ?
+            }
+        }
+        if p.metrics() is .Some(m) {
+            std.sys.Stdio.write_out("${m.calls} calls, ${m.failures} failed, ${m.traps} trapped\n")?
+        }
+    }
+}

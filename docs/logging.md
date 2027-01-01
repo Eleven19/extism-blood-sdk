@@ -37,3 +37,6 @@ PDK does not even make a message that your layer would drop.
 
 All messages of plug-ins have the target `extism`. To treat them in a different way, use `log.Filter.By` with a rule for that
 target.
+
+The host uses the separate target `extism.call` when you [trace plug-in calls](observability.md).
+To collect only the host's call events, match that target exactly. A guest can include private data in its own messages.

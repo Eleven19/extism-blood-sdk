@@ -108,7 +108,8 @@ open <http://localhost:8080>.
 
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
 
-The development version adds [timed waits and statistics for plug-in pools](docs/tasks.md#wait-for-a-worker).
+The development version adds [timed waits and statistics for plug-in pools](docs/tasks.md#wait-for-a-worker)
+and [call monitoring](docs/observability.md). Run `blood run programs.monitor.main` to trace three calls.
 
 ## Develop
 

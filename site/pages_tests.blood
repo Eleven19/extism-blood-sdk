@@ -35,7 +35,7 @@ test "has the pages of this project" {
     for section in sections() { for page in section.pages { slugs.push(page.slug.clone()) } }
     assert slugs == [
         "start", "blood", "install", "test"
-        "calls", "manifest", "wasi", "wasi-streams", "host-functions", "logging", "http", "limits", "tasks", "diagnostics"
+        "calls", "manifest", "wasi", "wasi-streams", "host-functions", "logging", "http", "limits", "tasks", "diagnostics", "observability"
         "pair", "marketplace", "contract", "kit", "rental", "shared"
         "choices", "failures", "trust", "versions", "components"
         "reference", "examples", "how-it-works", "differences", "troubleshooting", "changelog"

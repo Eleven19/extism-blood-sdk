@@ -8,6 +8,7 @@ priv fn sources() -> Vec<(str, str, str)> {
         ("Plug-ins", "core/plugin.blood", "")
         ("Engine settings", "core/engine.blood", "")
         ("Profiling and debugging", "core/diagnostics.blood", "")
+        ("Call monitoring", "core/observability.blood", "")
         ("Plug-in pools", "core/pool.blood", "")
         ("Manifests", "core/manifest.blood", "")
         ("Host functions and values", "core/values.blood", "")
