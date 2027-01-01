@@ -1,0 +1,53 @@
+/// Settings that the host selects before Wasmtime compiles any modules.
+namespace extism
+
+/// Where Wasmtime looks for its persistent compilation cache settings.
+@derive(Eq, Show)
+pub enum CompilationCache {
+    /// Do not read or write a disk cache.
+    Disabled
+    /// Use Wasmtime's default cache configuration for the current user.
+    Default
+    /// Read a Wasmtime TOML configuration file supplied by the host.
+    File { path: str }
+}
+
+/// How Cranelift optimizes the code it generates.
+@derive(Copy, Eq, Show)
+pub enum Optimization {
+    /// Skip optimizations.
+    Off
+    /// Optimize for execution speed.
+    Speed
+    /// Limit optimizations that make the generated code much larger.
+    SpeedAndSize
+}
+
+/// Host settings for [[Plugin.open]] and [[CompiledPlugin.new]]. Use only trusted cache files and directories.
+/// The engine applies these settings to the kernel, linked modules and the main module.
+@derive(Eq, Show)
+pub struct EngineConfig {
+    pub cache: CompilationCache = .Disabled
+    pub optimization: Optimization = .Speed
+    /// Allow Wasmtime to compile functions in parallel.
+    pub parallel_compilation: bool = true
+}
+
+/// Compile for speed, allow parallel compilation and leave the disk cache off.
+pub const DEFAULT_ENGINE: EngineConfig = EngineConfig {}
+
+priv fn configure_engine(raw: Raw, engine: EngineConfig) needs { Wasmtime } fails { LoadError } {
+    let path = match engine.cache {
+        .File { path } => {
+            if path.is_empty() || path.contains("\x00") {
+                fail LoadError.Invalid { message: "invalid Wasmtime cache configuration path" }
+            }
+            std.bytes.of_str(path)
+        }
+        _ => Vec.new<u8>()
+    }
+    let level: u8 = match engine.optimization { .Off => 0, .Speed => 1, .SpeedAndSize => 2 }
+    if !Wasmtime.configure(raw, engine.cache != .Disabled, path, level, engine.parallel_compilation) {
+        fail LoadError.Invalid { message: read_text(raw, ERROR) }
+    }
+}

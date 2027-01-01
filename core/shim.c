@@ -858,17 +858,38 @@ plugin *extism_blood_new(int64_t max_pages, bool metered, uint64_t fuel, uint64_
   p->init_fuel = init_fuel;
   p->wasi = wasi;
   p->wasi_output = output;
+  return p;
+}
+
+// Keep the plug-in handle on failure so the caller can read Wasmtime's error before closing it.
+bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t len, uint8_t level, bool parallel) {
   wasm_config_t *config = wasm_config_new();
   wasmtime_config_epoch_interruption_set(config, true);
-  wasmtime_config_consume_fuel_set(config, metered);
+  wasmtime_config_consume_fuel_set(config, p->metered);
   wasmtime_config_max_wasm_stack_set(config, WASM_STACK);
   wasmtime_config_async_stack_size_set(config, WASM_STACK + (1u << 20));
+  wasmtime_config_cranelift_opt_level_set(config, level);
+  wasmtime_config_parallel_compilation_set(config, parallel);
+  if (cache) {
+    char *file = len ? text_of(path, len) : NULL;
+    if (len && !file) {
+      wasm_config_delete(config);
+      say(p, "cannot copy cache configuration path");
+      return false;
+    }
+    wasmtime_error_t *error = wasmtime_config_cache_config_load(config, file);
+    free(file);
+    if (error) {
+      wasm_config_delete(config);
+      say_why(p, error, NULL);
+      return false;
+    }
+  }
   p->engine = wasm_engine_new_with_config(config);
+  if (!p->engine) { say(p, "cannot create Wasmtime engine"); return false; }
   wasmtime_error_t *error = wasmtime_module_new(p->engine, KERNEL, sizeof KERNEL, &p->kernel);
-  if (error) wasmtime_error_delete(error);
-  if (!error) return p;
-  extism_blood_close(p);
-  return NULL;
+  if (error) { say_why(p, error, NULL); return false; }
+  return true;
 }
 
 static bool append_string(strings *s, const uint8_t *data, size_t len) {
@@ -1354,7 +1375,7 @@ void extism_blood_close(plugin *p) {
     p->results = c->next;
     free(c);
   }
-  wasm_engine_delete(p->engine);
+  if (p->engine) wasm_engine_delete(p->engine);
   while (p->functions) {
     host_fn *f = p->functions;
     p->functions = f->next;

@@ -1,0 +1,58 @@
+namespace extism
+
+test "engine options preserve fuel limits and the default leaves caching off" {
+    assert DEFAULT_ENGINE.cache == .Disabled
+    assert DEFAULT_ENGINE.parallel_compilation && DEFAULT_ENGINE.optimization == .Speed
+    provide { Live, std.Log.Null } {
+        for level in [Optimization.Off, Optimization.Speed, Optimization.SpeedAndSize] {
+            let engine = EngineConfig { optimization: level, parallel_compilation: false }
+            let p = Plugin.open(edge().with_fuel(50_000), [], engine)?
+            defer Plugin.close(move p)
+            let spin: Result<str, CallError> = try p.call_text("spin", "")
+            assert spin == Result.Err(CallError.OutOfFuel)
+            assert p.call_text("echo", "again")? == "again"
+        }
+    }
+}
+
+test "engine cache keeps code across opens and gives each guest fresh state" {
+    provide { Live, std.Log.Null, std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.new()?
+        defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
+        let path = tmp.join("cache settings.toml")?
+        let directory = tmp.join("compiled modules")?
+        std.sys.write_text(path, "[cache]\ndirectory = ${std.json.encode(directory)}\n")?
+        let engine = EngineConfig { cache: .File { path } }
+        let first = Plugin.open(edge(), [], engine)?
+        let a: Result<str, CallError> = try first.call_text("count", "")
+        let b: Result<str, CallError> = try first.call_text("count", "")
+        first.close()
+        assert a != b
+        assert !std.sys.Fs.list(directory)?.is_empty()
+        let compiled = CompiledPlugin.new(edge(), engine)?
+        defer CompiledPlugin.close(move compiled)
+        let next = compiled.instantiate([])?
+        defer Plugin.close(move next)
+        let c: Result<str, CallError> = try next.call_text("count", "")
+        assert c == a
+        assert next.call_text("echo", "fresh")? == "fresh"
+    }
+}
+
+test "engine cache rejects missing and malformed files and invalid paths" {
+    provide { Live, std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.new()?
+        defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
+        let broken = tmp.join("broken.toml")?
+        std.sys.write_text(broken, "[cache")?
+        for path in ["", "a\x00b", tmp.join("missing.toml")?, broken] {
+            let engine = EngineConfig { cache: .File { path: path.clone() } }
+            let p = CompiledPlugin.new(edge(), engine) catch {
+                LoadError.Invalid { message } => { assert !message.is_empty(); continue }
+                _ => ?
+            }
+            p.close()
+            assert false
+        }
+    }
+}

@@ -38,6 +38,21 @@ test "returns a seat number and a name" {
     }
 }
 
+test "compiles with a host cache configuration" {
+    provide { extism.Live, std.Log.Null, std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.new()?
+        defer { std.r#test.TempDir.close(move tmp) catch { _ => assert false } }
+        let settings = tmp.join("cache.toml")?
+        let directory = tmp.join("compiled")?
+        std.sys.write_text(settings, "[cache]\ndirectory = ${std.json.encode(directory)}\n")?
+        let code = compile_cached(extism.Manifest.new(std.bytes.of_str(ECHO)), settings)?
+        defer extism.CompiledPlugin.close(move code)
+        let p = code.instantiate([])?
+        defer extism.Plugin.close(move p)
+        assert p.call_text("echo", "boat")? == "boat"
+    }
+}
+
 test "uses one plug-in for many calls" {
     provide { std.Log.Null, extism.Live } {
         let p = plugin()?

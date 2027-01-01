@@ -14,10 +14,10 @@ pub linear struct Plugin {
 }
 
 /// Loads the plug-in of `manifest`. `functions` are the functions of the host that it can call.
-pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>) -> Plugin
+pub fn Plugin.open(move manifest: Manifest, move functions: Vec<HostFn>, engine: EngineConfig = DEFAULT_ENGINE) -> Plugin
     needs { Wasmtime } fails { LoadError }
 {
-    let raw = compile(manifest)?
+    let raw = compile(manifest, engine)?
     instantiate(raw, state_of(move manifest), move functions)?
 }
 
@@ -28,8 +28,10 @@ pub linear struct CompiledPlugin {
 }
 
 /// Compiles the modules once. [[CompiledPlugin.instantiate]] checks their imports against the host.
-pub fn CompiledPlugin.new(move manifest: Manifest) -> CompiledPlugin needs { Wasmtime } fails { LoadError } {
-    let raw = compile(manifest)?
+pub fn CompiledPlugin.new(move manifest: Manifest, engine: EngineConfig = DEFAULT_ENGINE) -> CompiledPlugin
+    needs { Wasmtime } fails { LoadError }
+{
+    let raw = compile(manifest, engine)?
     CompiledPlugin { raw, state: state_of(move manifest) }
 }
 
@@ -54,7 +56,7 @@ priv fn instantiate(raw: Raw, move state: State, move functions: Vec<HostFn>) ->
     Plugin { raw, state, functions }
 }
 
-priv fn compile(manifest: Manifest) -> Raw needs { Wasmtime } fails { LoadError } {
+priv fn compile(manifest: Manifest, engine: EngineConfig) -> Raw needs { Wasmtime } fails { LoadError } {
     check_hash(manifest.wasm, manifest.hash)?
     if manifest.initialization_fuel.is_some() && !manifest.fuel.is_some() {
         fail LoadError.BadManifest { message: "initialization fuel needs a call fuel limit" }
@@ -64,6 +66,7 @@ priv fn compile(manifest: Manifest) -> Raw needs { Wasmtime } fails { LoadError 
     let raw = Wasmtime.new(max_pages, manifest.fuel.is_some(), fuel, manifest.initialization_fuel ?? fuel, manifest.wasi, manifest.wasi_output)
         ?? fail LoadError.Invalid { message: "Wasmtime did not start" }
     errdefer Wasmtime.close(raw)
+    configure_engine(raw, engine)?
     if manifest.wasi {
         if manifest.wasi_output && manifest.wasi_capture.is_some() {
             fail LoadError.BadManifest { message: "choose either WASI capture or terminal output" }

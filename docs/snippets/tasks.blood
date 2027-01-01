@@ -31,6 +31,18 @@ fn count_both(module: Vec<u8>, one: str, two: str) -> (str, str)
     }
 }
 
+/// Compile once per process. Wasmtime can reuse code from an earlier run.
+fn compile_cached(move manifest: extism.Manifest, settings: str) -> extism.CompiledPlugin
+    needs { extism.Wasmtime } fails { extism.LoadError }
+{
+    let engine = extism.EngineConfig {
+        cache: .File { path: settings.clone() }
+        optimization: .SpeedAndSize
+        parallel_compilation: false
+    }
+    extism.CompiledPlugin.new(move manifest, engine)?
+}
+
 /// Run one request and copy its measurements before the pool clears them.
 fn counted(token: extism.PoolToken, text: str) -> (str, Option<extism.CallStats>)
     needs { extism.Wasmtime, extism.Http, std.Log } fails { extism.PoolError, extism.CallError }

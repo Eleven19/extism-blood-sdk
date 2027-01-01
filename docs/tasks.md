@@ -35,6 +35,38 @@ let second = code.instantiate([])?
 defer extism.Plugin.close(move second)
 ```
 
+## Keep compiled code between runs
+
+This feature requires the development version after 0.5.0. If your program often starts with the same
+modules, Wasmtime can save compiled code on disk. Each instance still starts with fresh memory and variables.
+For repeated calls in one process, keep the compiled plug-in open as shown above.
+
+The disk cache is off by default. To enable it, create a [Wasmtime configuration file](https://docs.wasmtime.dev/cli-cache.html)
+such as `cache.toml`. Set `directory` to an absolute path. On Windows you can use a path such as
+`C:/Users/Ada/AppData/Local/boat/cache`.
+
+```toml
+[cache]
+directory = "/home/ada/.cache/boat"
+```
+
+Use a directory that only trusted users can write to. The cache holds native code. Keep the configuration
+file and cache outside folders that a guest can write to. The host selects these settings. The JSON manifest
+cannot set them.
+
+```blood docs/snippets/tasks.blood#compile_cached
+```
+
+Pass the path of the TOML file to `compile_cached`. Close the returned object with `CompiledPlugin.close`.
+You can also pass the same [`EngineConfig`](reference.md#engineconfig) as the third argument of `Plugin.open`.
+A missing or invalid file gives `LoadError.Invalid`.
+
+| Setting | Choices |
+| --- | --- |
+| `cache` | `.Disabled` by default. Use `.Default` for Wasmtime's user settings or `.File { path }` for your own file |
+| `optimization` | `.Speed` by default. Use `.SpeedAndSize` to limit code growth or `.Off` to skip optimization |
+| `parallel_compilation` | `true` by default. Set it to `false` to compile functions one at a time |
+
 ## Limit concurrent requests with a pool
 
 Use SDK version 0.4.0 or later for pools and call measurements.
@@ -94,6 +126,9 @@ and prints the median and 95th percentile in nanoseconds. It measures one reques
 `open` includes compilation, `instantiate` reuses the compiled code, `pool` also reuses a worker and
 `warm_call` also keeps guest state. The first three cases include cleanup. Use the same machine and
 build settings to compare runs.
+
+To add a `cached_open` case, run `blood run --release host_bench.main -- cache.toml`.
+The warm-up requests populate the cache. The timed requests each open and close a new plug-in.
 
 ## Stop a call
 
