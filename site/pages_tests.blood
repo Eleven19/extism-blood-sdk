@@ -38,7 +38,7 @@ test "has the pages of this project" {
         "calls", "manifest", "wasi", "wasi-streams", "host-functions", "logging", "http", "limits", "tasks", "diagnostics", "observability"
         "pair", "marketplace", "contract", "kit", "rental", "shared"
         "choices", "failures", "trust", "versions", "components"
-        "reference", "examples", "how-it-works", "differences", "troubleshooting", "changelog"
+        "reference", "examples", "how-it-works", "differences", "troubleshooting", "roadmap", "changelog"
     ]
 }
 
@@ -64,6 +64,7 @@ test "makes the complete site, and each link goes somewhere" {
             texts.insert(file.path.clone(), std.text.from_utf8_lossy(file.bytes))
         }
         assert types.get("llms.txt")? == "text/plain; charset=utf-8"
+        assert texts.get("roadmap/index.html.md")?.contains("extism-blood-sdk/milestone/1")
         for section in sections() { for page in section.pages {
             let path = "${page.slug}/index.html.md"
             assert types.get(path)? == "text/markdown; charset=utf-8"

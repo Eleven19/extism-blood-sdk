@@ -75,6 +75,8 @@ This uses Blood's own HTTP client and TLS. Nobody has audited them, and with `ex
 
 ## Documentation
 
+See the [roadmap](ROADMAP.md) for planned releases and links to their milestones.
+
 Read the guides and the API reference at <https://eleven19.github.io/extism-blood-sdk/>. AI agents start with
 [`llms.txt`](https://eleven19.github.io/extism-blood-sdk/llms.txt), which lists each page as Markdown with its complete code.
 

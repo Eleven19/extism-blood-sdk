@@ -64,6 +64,7 @@ pub fn sections() -> Vec<Section> {
             Page { slug: "how-it-works", title: "How it works", summary: "Wasmtime, the C file, and the thread of each plug-in." }
             Page { slug: "differences", title: "Differences from the Rust SDK", summary: "Compare runtime features and host policies." }
             Page { slug: "troubleshooting", title: "Troubleshooting", summary: "What an error message means, and what to do." }
+            Page { slug: "roadmap", title: "Roadmap", summary: "See the goals for each release and follow the work on GitHub." }
             Page { slug: "changelog", title: "Changelog", summary: "What changed in each version." }
         ] }
     ]
@@ -150,6 +151,7 @@ priv fn field_of(file: str, name: str, root: str) -> str needs { std.sys.Fs } fa
 priv fn page_text(slug: str, root: str) -> str needs { std.sys.Fs } fails { Broken } {
     match slug {
         "reference" => reference(root)?
+        "roadmap" => read_text(std.path.join(root, "ROADMAP.md"))?
         "changelog" => read_text(std.path.join(root, "CHANGELOG.md"))?
         _ => read_text(std.path.join(root, "docs/$slug.md"))?
     }
