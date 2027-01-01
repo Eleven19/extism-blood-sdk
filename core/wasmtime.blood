@@ -11,6 +11,10 @@ priv struct Raw { priv raw: u64 }
 @derive(Copy)
 priv struct RawCancel { priv raw: u64 }
 
+@repr(transparent)
+@derive(Copy)
+priv struct RawImports { priv raw: u64 }
+
 /// Wasmtime, which runs the Wasm code of plug-ins. Only this package can call its functions.
 pub shareable extern service Wasmtime {
     priv fn new(max_pages: i64, metered: bool, fuel: u64, init_fuel: u64, wasi: bool, output: bool) -> Option<Raw> = "extism_blood_new"
@@ -41,6 +45,11 @@ pub shareable extern service Wasmtime {
     priv fn export_count(p: Raw) -> u64 = "extism_blood_export_count"
     priv fn export_info(p: Raw, i: u64, mut params: u64, mut results: u64, mut callable: bool) -> bool = "extism_blood_export_info"
     priv fn export_name(p: Raw, i: u64, mut out: [u8]) -> u64 = "extism_blood_export_name"
+    priv fn prepare_check(p: Raw) -> bool = "extism_blood_prepare_check"
+    priv fn imports(p: Raw) -> Option<RawImports> = "extism_blood_imports"
+    priv fn import_next(s: RawImports, check: bool, mut function: bool, mut found: bool) -> bool = "extism_blood_import_next"
+    priv fn import_field(s: RawImports, field: u32, mut out: [u8]) -> u64 = "extism_blood_import_field"
+    priv fn imports_close(s: RawImports) = "extism_blood_imports_close"
     priv fn start(p: Raw, name: [u8], input: [u8], timeout_ms: u64) -> i32 = "extism_blood_start"
     priv fn answer(p: Raw, data: [u8]) -> i32 = "extism_blood_answer"
     priv fn answer_number(p: Raw, bits: u64) -> i32 = "extism_blood_answer_number"

@@ -39,6 +39,7 @@ Both `CompiledPlugin` and `Plugin` have `can_call(name)` and `exported_functions
 The list gives the name, parameter count, result count and `callable` flag for each exported
 function of the main module. You can inspect it before you supply host functions.
 Inspection does not run the guest. A compatible function can still fail when it runs.
+To check the functions that the plug-in needs from your host, see [Inspect a plug-in](inspection.md).
 
 ## Handle a failure
 

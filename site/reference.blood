@@ -6,6 +6,7 @@ namespace site
 priv fn sources() -> Vec<(str, str, str)> {
     [
         ("Plug-ins", "core/plugin.blood", "")
+        ("Import inspection", "core/inspection.blood", "")
         ("Engine settings", "core/engine.blood", "")
         ("Profiling and debugging", "core/diagnostics.blood", "")
         ("Call monitoring", "core/observability.blood", "")

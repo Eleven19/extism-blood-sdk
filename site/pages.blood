@@ -34,6 +34,7 @@ pub fn sections() -> Vec<Section> {
         ] }
         Section { title: "Guides", pages: [
             Page { slug: "calls", title: "Calls and failures", summary: "Send text, JSON or bytes, and handle each way to fail." }
+            Page { slug: "inspection", title: "Inspect a plug-in", summary: "Find missing functions and check signatures before you run a guest." }
             Page { slug: "manifest", title: "Manifest, config and variables", summary: "Link modules, enable WASI, and give settings to the plug-in." }
             Page { slug: "wasi", title: "Run a WASI command", summary: "Build a Blood guest and host, read a name, and save a boarding pass with WASI Preview 1." }
             Page { slug: "wasi-streams", title: "Run a WASI reactor", summary: "Pass arguments, environment variables and input bytes. Capture both output streams and reset the guest." }

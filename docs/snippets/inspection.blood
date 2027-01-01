@@ -1,0 +1,9 @@
+/// Check the ticket plug-in before the host opens it.
+namespace snippets
+
+fn check_ticket(code: extism.CompiledPlugin) -> extism.CompatibilityReport
+    needs { extism.Wasmtime } fails { extism.LoadError }
+{
+    let functions = [extism.HostFn.block("stamp")]
+    code.check_compatibility(functions)?
+}

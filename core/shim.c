@@ -1213,6 +1213,23 @@ static bool declare_exports(plugin *p, wasmtime_linker_t *check, dependency *d) 
   return false;
 }
 
+// Only the name and kind of a linked resource can be checked without an instance.
+static bool resource_declared(dependency *dep, const wasm_importtype_t *item) {
+  const wasm_name_t *name = wasm_importtype_name(item);
+  wasm_exporttype_vec_t exports;
+  wasmtime_module_exports(dep->module, &exports);
+  bool found = false;
+  for (size_t i = 0; i < exports.size; i++) {
+    const wasm_name_t *other = wasm_exporttype_name(exports.data[i]);
+    if (name->size == other->size && !memcmp(name->data, other->data, name->size)) {
+      found = wasm_externtype_kind(wasm_importtype_type(item)) == wasm_externtype_kind(wasm_exporttype_type(exports.data[i]));
+      break;
+    }
+  }
+  wasm_exporttype_vec_delete(&exports);
+  return found;
+}
+
 static bool imports_fit(plugin *p, wasmtime_linker_t *check, wasmtime_module_t *target) {
   wasm_importtype_vec_t all;
   wasmtime_module_imports(target, &all);
@@ -1225,14 +1242,7 @@ static bool imports_fit(plugin *p, wasmtime_linker_t *check, wasmtime_module_t *
     if (dep && !is_function) {
       // Memories, globals and tables need actual instances for Wasmtime to check their types.
       needs_instance = true;
-      wasm_exporttype_vec_t exports;
-      wasmtime_module_exports(dep->module, &exports);
-      fit = false;
-      for (size_t j = 0; j < exports.size && !fit; j++) {
-        const wasm_name_t *other = wasm_exporttype_name(exports.data[j]);
-        fit = other->size == name->size && !memcmp(name->data, other->data, name->size);
-      }
-      wasm_exporttype_vec_delete(&exports);
+      fit = resource_declared(dep, all.data[i]);
       if (!fit) say(p, "missing export in linked module");
       continue;
     }
@@ -1291,6 +1301,37 @@ bool extism_blood_compile(plugin *p, const uint8_t *name, size_t n, const uint8_
   return order_modules(p);
 }
 
+static bool define_env(plugin *p) {
+  for (size_t i = 0; i < sizeof HOST_NAMES / sizeof *HOST_NAMES; i++) {
+    if (!extism_blood_define(p, (const uint8_t *)ENV, strlen(ENV), (const uint8_t *)HOST_NAMES[i].name,
+                             strlen(HOST_NAMES[i].name), (const uint8_t *)HOST_NAMES[i].params,
+                             strlen(HOST_NAMES[i].params), (const uint8_t *)HOST_NAMES[i].results,
+                             strlen(HOST_NAMES[i].results))) return false;
+  }
+  return true;
+}
+
+// Only called on a private copy. Supply declarations, without running guest
+// start functions, granting access to paths, allocating guest memory or starting a worker.
+bool extism_blood_prepare_check(plugin *p) {
+  if (!define_env(p)) return false;
+  p->store = wasmtime_store_new(p->engine, NULL, NULL);
+  p->cx = wasmtime_store_context(p->store);
+  p->linker = wasmtime_linker_new(p->engine);
+  wasmtime_error_t *error = NULL;
+  if (p->wasi) {
+    error = wasmtime_context_set_wasi(p->cx, wasi_config_new());
+    if (!error) error = wasmtime_linker_define_wasi(p->linker);
+  }
+  for (host_fn *f = p->functions; f && !error; f = f->next) error = link_function(p, f);
+  if (error) { say_why(p, error, NULL); return false; }
+  dependency kernel = {.name = ENV, .module = p->kernel};
+  if (!declare_exports(p, p->linker, &kernel)) return false;
+  for (dependency *d = p->deps; d; d = d->next)
+    if (!declare_exports(p, p->linker, d)) return false;
+  return true;
+}
+
 bool extism_blood_load(plugin *p) {
   static atomic_uint_fast64_t next_id = 1;
   atomic_init(&p->samples, 0);
@@ -1300,13 +1341,7 @@ bool extism_blood_load(plugin *p) {
   atomic_init(&p->handle->refs, 1);
   atomic_init(&p->handle->state, IDLE);
   p->handle->engine = wasmtime_engine_clone(p->engine);
-  for (size_t i = 0; i < sizeof HOST_NAMES / sizeof *HOST_NAMES; i++) {
-    if (!extism_blood_define(p, (const uint8_t *)ENV, strlen(ENV), (const uint8_t *)HOST_NAMES[i].name,
-                             strlen(HOST_NAMES[i].name), (const uint8_t *)HOST_NAMES[i].params,
-                             strlen(HOST_NAMES[i].params), (const uint8_t *)HOST_NAMES[i].results,
-                             strlen(HOST_NAMES[i].results))) return false;
-  }
-  if (!begin_life(p)) return false;
+  if (!define_env(p) || !begin_life(p)) return false;
   wasmtime_linker_t *check = p->deps ? wasmtime_linker_clone(p->linker) : p->linker;
   bool ok = true;
   for (dependency *d = p->deps; d && ok; d = d->next) {
@@ -1468,6 +1503,90 @@ uint64_t extism_blood_export_name(plugin *p, uint64_t i, uint8_t *out, size_t ca
   if (i >= p->exports.size) return 0;
   const wasm_name_t *name = wasm_exporttype_name(p->exports.data[i]);
   return give(name->data, name->size, out, cap);
+}
+
+// Each scan owns one module's imports at a time. The module names belong to p.
+typedef struct {
+  plugin *p;
+  dependency *next;
+  const char *source;
+  wasm_importtype_vec_t imports;
+  size_t index;
+  const wasm_functype_t *required;
+  wasm_functype_t *provided;
+} import_scan;
+
+import_scan *extism_blood_imports(plugin *p) {
+  import_scan *scan = calloc(1, sizeof *scan);
+  if (!scan) return NULL;
+  scan->p = p;
+  scan->next = p->deps;
+  return scan;
+}
+
+void extism_blood_imports_close(import_scan *s) {
+  if (s->provided) wasm_functype_delete(s->provided);
+  wasm_importtype_vec_delete(&s->imports);
+  free(s);
+}
+
+// When checking, resolve each function separately so one error does not hide the others.
+bool extism_blood_import_next(import_scan *s, bool check, bool *function, bool *found) {
+  if (s->provided) wasm_functype_delete(s->provided);
+  s->provided = NULL;
+  while (s->index == s->imports.size) {
+    if (s->source && !strcmp(s->source, "main")) return false;
+    wasm_importtype_vec_delete(&s->imports);
+    dependency *d = s->next;
+    s->source = d ? d->name : "main";
+    wasmtime_module_imports(d ? d->module : s->p->module, &s->imports);
+    if (d) s->next = d->next;
+    s->index = 0;
+  }
+  const wasm_importtype_t *item = s->imports.data[s->index++];
+  s->required = wasm_externtype_as_functype_const(wasm_importtype_type(item));
+  *function = s->required != NULL;
+  *found = false;
+  if (!check) return true;
+  const wasm_name_t *module = wasm_importtype_module(item), *name = wasm_importtype_name(item);
+  plugin *p = s->p;
+  if (!s->required) {
+    dependency *d = find_module(p->deps, module->data, module->size);
+    *found = d && resource_declared(d, item);
+    return true;
+  }
+  wasmtime_extern_t value;
+  if (wasmtime_linker_get(p->linker, p->cx, module->data, module->size, name->data, name->size, &value)) {
+    if (value.kind == WASMTIME_EXTERN_FUNC) s->provided = wasmtime_func_type(p->cx, &value.of.func);
+    wasmtime_extern_delete(&value);
+    *found = s->provided != NULL;
+  }
+  return true;
+}
+
+// The private field numbers and type codes are read by inspection.blood.
+uint64_t extism_blood_import_field(import_scan *s, uint32_t field, uint8_t *out, size_t cap) {
+  const wasm_importtype_t *item = s->imports.data[s->index - 1];
+  if (!field) return give(s->source, strlen(s->source), out, cap);
+  if (field <= 2) {
+    const wasm_name_t *text = field == 1 ? wasm_importtype_module(item) : wasm_importtype_name(item);
+    return give(text->data, text->size, out, cap);
+  }
+  const wasm_functype_t *type = field < 5 ? s->required : s->provided;
+  if (!type) return 0;
+  const wasm_valtype_vec_t *types = field % 2 ? wasm_functype_params(type) : wasm_functype_results(type);
+  if (cap >= types->size) for (size_t i = 0; i < types->size; i++) {
+    wasmtime_valtype_t ty;
+    wasmtime_valtype_new(types->data[i], &ty);
+    uint8_t kind = ty.kind;
+    if (kind == WASMTIME_VALTYPE_KIND_REF && ty.reftype.nullable) {
+      if (ty.reftype.heaptype.kind == WASMTIME_HEAPTYPE_KIND_FUNC) kind = 6;
+      if (ty.reftype.heaptype.kind == WASMTIME_HEAPTYPE_KIND_EXTERN) kind = 7;
+    }
+    out[i] = kind;
+    wasmtime_valtype_delete(&ty);
+  }
+  return types->size;
 }
 
 // Serialize only on request, after the worker has returned. Repeated reads use the same bytes.

@@ -113,6 +113,7 @@ open <http://localhost:8080>.
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
 
 The development version lets you [select a cache directory](docs/tasks.md#give-the-host-a-directory) without a TOML file.
+You can also [inspect imports](docs/inspection.md) and check a host's function signatures before you run a plug-in.
 
 ## Develop
 
