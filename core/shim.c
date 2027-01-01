@@ -14,9 +14,12 @@
 #define WASI_API_EXTERN
 #include <process.h>
 #include <windows.h>
+#include <shlobj.h>
 #else
 #include <pthread.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 #include <errno.h>
 #include <stdbool.h>
@@ -939,8 +942,75 @@ void extism_blood_store_limits(plugin *p, int64_t instances, int64_t tables, int
   p->max_memories = memories;
 }
 
+// The C API reads cache settings from a file. Each opener creates its own file in
+// the trusted cache directory. Never overwrite a host file or another opener's settings.
+static bool directory_cache(plugin *p, wasm_config_t *config, const char *dir, const uint8_t *settings, size_t len) {
+  size_t capacity = strlen(dir) + 64;
+  char *file = malloc(capacity);
+  if (!file) { say(p, "cannot allocate cache path"); return false; }
+  bool written = false;
+  wasmtime_error_t *error = NULL;
+#ifdef _WIN32
+  wchar_t *wide = malloc(capacity * sizeof *wide);
+  if (!wide || !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, dir, -1, wide, (int)capacity)) goto failed;
+  for (wchar_t *c = wide; *c; c++) if (*c == L'/') *c = L'\\';
+  int rc = SHCreateDirectoryExW(NULL, wide, NULL);
+  if (rc != ERROR_SUCCESS && rc != ERROR_ALREADY_EXISTS && rc != ERROR_FILE_EXISTS) goto failed;
+  static atomic_uint_fast64_t sequence;
+  HANDLE handle = INVALID_HANDLE_VALUE;
+  for (int i = 0; i < 64; i++) {
+    uint64_t id = atomic_fetch_add_explicit(&sequence, 1, memory_order_relaxed);
+    snprintf(file, capacity, "%s\\.extism-%lu-%llu.toml", dir, GetCurrentProcessId(), (unsigned long long)id);
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, file, -1, wide, (int)capacity)) goto failed;
+    handle = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, NULL);
+    if (handle != INVALID_HANDLE_VALUE) break;
+    if (GetLastError() != ERROR_FILE_EXISTS) goto failed;
+  }
+  if (handle == INVALID_HANDLE_VALUE) goto failed;
+  DWORD count = 0;
+  written = WriteFile(handle, settings, (DWORD)len, &count, NULL) && count == len;
+  if (!CloseHandle(handle)) written = false;
+  if (written) error = wasmtime_config_cache_config_load(config, file);
+  if (!DeleteFileW(wide)) written = false;
+failed:
+  free(wide);
+#else
+  strcpy(file, dir);
+  for (char *c = file + 1; ; c++) {
+    if (*c && *c != '/') continue;
+    char saved = *c;
+    *c = 0;
+    struct stat st;
+    if (stat(file, &st) == 0) {
+      if (!S_ISDIR(st.st_mode)) goto failed;
+    } else if (errno != ENOENT || (mkdir(file, 0700) && errno != EEXIST)) goto failed;
+    if (!saved) break;
+    *c = saved;
+  }
+  strcat(file, "/.extism-XXXXXX");
+  int fd = mkstemp(file);
+  if (fd < 0) goto failed;
+  size_t offset = 0;
+  while (offset < len) {
+    ssize_t n = write(fd, settings + offset, len - offset);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    offset += (size_t)n;
+  }
+  written = close(fd) == 0 && offset == len;
+  if (written) error = wasmtime_config_cache_config_load(config, file);
+  if (unlink(file)) written = false;
+failed:
+#endif
+  free(file);
+  if (error) { say_why(p, error, NULL); return false; }
+  if (!written) { say(p, "cannot prepare settings in the Wasmtime cache directory"); return false; }
+  return true;
+}
+
 // Keep the plug-in handle on failure so the caller can read Wasmtime's error before closing it.
-bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t len, uint8_t level, bool parallel,
+bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t len,
+                            const uint8_t *settings, size_t settings_len, uint8_t level, bool parallel,
                             bool debug_info, bool trace, uint32_t interval_ms, uint32_t limit) {
   p->trace_traps = trace;
   p->interval_ns = (uint64_t)interval_ms * 1000000u;
@@ -960,13 +1030,15 @@ bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t l
       say(p, "cannot copy cache configuration path");
       return false;
     }
-    wasmtime_error_t *error = wasmtime_config_cache_config_load(config, file);
-    free(file);
-    if (error) {
-      wasm_config_delete(config);
-      say_why(p, error, NULL);
-      return false;
+    bool ok = true;
+    if (settings_len) {
+      ok = directory_cache(p, config, file, settings, settings_len);
+    } else {
+      wasmtime_error_t *error = wasmtime_config_cache_config_load(config, file);
+      if (error) { say_why(p, error, NULL); ok = false; }
     }
+    free(file);
+    if (!ok) { wasm_config_delete(config); return false; }
   }
   p->engine = wasm_engine_new_with_config(config);
   if (!p->engine) { say(p, "cannot create Wasmtime engine"); return false; }

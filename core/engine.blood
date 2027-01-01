@@ -10,6 +10,8 @@ pub enum CompilationCache {
     Default
     /// Read a Wasmtime TOML configuration file supplied by the host.
     File { path: str }
+    /// Store compiled code in this trusted absolute directory. Create missing directories on first use.
+    Directory { path: str }
 }
 
 /// How Cranelift optimizes the code it generates.
@@ -57,11 +59,26 @@ priv fn store_limit(limit: Option<u32>) -> i64 {
 priv fn configure_engine(raw: Raw, engine: EngineConfig) needs { Wasmtime } fails { LoadError } {
     Wasmtime.store_limits(raw, store_limit(engine.max_instances), store_limit(engine.max_tables), store_limit(engine.max_memories))
     let path = match engine.cache {
-        .File { path } => {
+        .File { path } | .Directory { path } => {
             if path.is_empty() || path.contains("\x00") {
                 fail LoadError.Invalid { message: "invalid Wasmtime cache configuration path" }
             }
             std.bytes.of_str(path)
+        }
+        _ => Vec.new<u8>()
+    }
+    let cache_toml = match engine.cache {
+        .Directory { path } => {
+            let absolute = match std.path.host_flavor() {
+                .Windows => std.path.is_fully_qualified_win(path)
+                .Posix => path.starts_with("/")
+            }
+            if !absolute {
+                fail LoadError.Invalid { message: "the Wasmtime cache directory needs an absolute path" }
+            }
+            // JSON quotes backslashes, double quotes and control characters. TOML also excludes DEL.
+            let quoted = std.json.encode(path).replace("\x7f", "\\u007f")
+            std.bytes.of_str("[cache]\ndirectory = $quoted\n")
         }
         _ => Vec.new<u8>()
     }
@@ -75,7 +92,7 @@ priv fn configure_engine(raw: Raw, engine: EngineConfig) needs { Wasmtime } fail
         interval = settings.interval_ms
         limit = settings.max_samples
     }
-    if !Wasmtime.configure(raw, engine.cache != .Disabled, path, level, engine.parallel_compilation,
+    if !Wasmtime.configure(raw, engine.cache != .Disabled, path, cache_toml, level, engine.parallel_compilation,
                            engine.debug_info, engine.trace_traps, interval, limit) {
         fail LoadError.Invalid { message: read_text(raw, ERROR) }
     }

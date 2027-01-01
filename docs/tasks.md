@@ -41,18 +41,39 @@ Use SDK version 0.6.0 or later. If your program often starts with the same
 modules, Wasmtime can save compiled code on disk. Each instance still starts with fresh memory and variables.
 For repeated calls in one process, keep the compiled plug-in open as shown above.
 
-The disk cache is off by default. To enable it, create a [Wasmtime configuration file](https://docs.wasmtime.dev/cli-cache.html)
-such as `cache.toml`. Set `directory` to an absolute path. On Windows you can use a path such as
-`C:/Users/Ada/AppData/Local/boat/cache`.
+The disk cache is off by default. Use a directory that only trusted users can write to.
+The cache holds native code. Keep the cache and any settings file outside folders that a guest can write to.
+Only the host can select a cache. A JSON manifest cannot set it.
+
+### Give the host a directory
+
+In the development version, select `.Directory { path }` to use an application cache.
+Give an absolute path. The SDK creates missing folders and writes a temporary Wasmtime settings file
+in the cache directory. Each open uses a separate file, so two programs can start with the same new directory.
+If the SDK cannot create the directory or write the file, the open fails with `LoadError.Invalid`.
+
+Run this example twice from the repository root. Replace the path with a directory of your own.
+On Windows you can use `C:/Users/Ada/AppData/Local/boat/cache`. Pass the path as one argument.
+
+```sh
+blood run programs.cache.main -- "/home/ada/.cache/boat trips"
+```
+
+```blood docs/programs/cache.blood#main
+```
+
+Both runs print `Check passed.` The second run can reuse compiled code from the first run.
+
+### Use a settings file
+
+For SDK version 0.6.0 or later, or to control other cache settings, create a
+[Wasmtime configuration file](https://docs.wasmtime.dev/cli-cache.html) such as `cache.toml`.
+Set `directory` to an absolute path.
 
 ```toml
 [cache]
 directory = "/home/ada/.cache/boat"
 ```
-
-Use a directory that only trusted users can write to. The cache holds native code. Keep the configuration
-file and cache outside folders that a guest can write to. The host selects these settings. The JSON manifest
-cannot set them.
 
 ```blood docs/snippets/tasks.blood#compile_cached
 ```
@@ -63,7 +84,7 @@ A missing or invalid file gives `LoadError.Invalid`.
 
 | Setting | Choices |
 | --- | --- |
-| `cache` | `.Disabled` by default. Use `.Default` for Wasmtime's user settings or `.File { path }` for your own file |
+| `cache` | `.Disabled` by default. Use `.Default` for Wasmtime's user settings, `.File { path }` for your settings file or `.Directory { path }` for an application cache |
 | `optimization` | `.Speed` by default. Use `.SpeedAndSize` to limit code growth or `.Off` to skip optimization |
 | `parallel_compilation` | `true` by default. Set it to `false` to compile functions one at a time |
 | `profiling` | Off by default. Set a sample interval and a limit for each call |
