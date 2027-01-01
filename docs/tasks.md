@@ -37,7 +37,7 @@ defer extism.Plugin.close(move second)
 
 ## Limit concurrent requests with a pool
 
-The pool and call measurements in this section require the development version after 0.3.0.
+Use SDK version 0.4.0 or later for pools and call measurements.
 Use a pool when each request needs a fresh guest but you want to reuse the compiled code and worker threads.
 For a session that must keep guest memory between requests, use one dedicated plug-in.
 
