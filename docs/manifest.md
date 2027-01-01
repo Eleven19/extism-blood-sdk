@@ -110,6 +110,13 @@ empty value and no value.
 
 Never put a secret into the config if you do not trust the plug-in.
 
+In the development version, call `plugin.set_config("greeting", "Welcome")` between calls.
+Only that instance sees the change. Use `plugin.remove_config("greeting")` to hide the key.
+Use `plugin.restore_config()` to restore all settings from the manifest.
+
+`plugin.reset()` keeps the current settings. A [pool](tasks.md#limit-concurrent-requests-with-a-pool)
+restores the original settings when a request ends, even if it fails.
+
 ## Variables
 
 A plug-in can keep data under a name, and read it in a later call. The variables stay as long as the plug-in is open, also

@@ -31,6 +31,15 @@ If the output does not fit the type, the call fails with `BadOutput`.
 ```blood docs/snippets/calls.blood#best
 ```
 
+`has(name)` tells you if a function exists. In the development version, use `can_call(name)`
+to check that the function also takes no parameters and returns either nothing or one `i32`.
+The SDK passes the input and output through Extism memory.
+
+Both `CompiledPlugin` and `Plugin` have `can_call(name)` and `exported_functions()`.
+The list gives the name, parameter count, result count and `callable` flag for each exported
+function of the main module. You can inspect it before you supply host functions.
+Inspection does not run the guest. A compatible function can still fail when it runs.
+
 ## Handle a failure
 
 Each call can fail with a [`CallError`](reference.md#callerror):

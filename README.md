@@ -105,6 +105,10 @@ open <http://localhost:8080>.
 
 [Differences from the Rust SDK](docs/differences.md) has the complete list.
 
+The development version adds [function inspection](docs/calls.md#ask-if-a-function-is-there),
+[configuration changes](docs/manifest.md#config), [time left for host functions](docs/host-functions.md#time)
+and [limits for linked modules](docs/limits.md#limit-the-number-of-resources).
+
 ## Develop
 
 ```sh

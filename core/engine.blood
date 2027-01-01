@@ -37,12 +37,23 @@ pub struct EngineConfig {
     pub trace_traps: bool = false
     /// Sample guest execution for [[Plugin.last_profile]]. Off by default.
     pub profiling: Option<ProfileConfig> = .None
+    /// Maximum Wasm instances in one store, including the kernel and linked modules.
+    pub max_instances: Option<u32> = .None
+    /// Maximum linear memories in one store, including the kernel memory.
+    pub max_memories: Option<u32> = .None
+    /// Maximum tables in one store.
+    pub max_tables: Option<u32> = .None
 }
 
 /// Compile for speed, allow parallel compilation and leave the disk cache off.
 pub const DEFAULT_ENGINE: EngineConfig = EngineConfig {}
 
+priv fn store_limit(limit: Option<u32>) -> i64 {
+    match limit { .Some(n) => n.to_i64(), .None => -1 }
+}
+
 priv fn configure_engine(raw: Raw, engine: EngineConfig) needs { Wasmtime } fails { LoadError } {
+    Wasmtime.store_limits(raw, store_limit(engine.max_instances), store_limit(engine.max_tables), store_limit(engine.max_memories))
     let path = match engine.cache {
         .File { path } => {
             if path.is_empty() || path.contains("\x00") {

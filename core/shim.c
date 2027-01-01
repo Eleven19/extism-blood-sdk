@@ -79,13 +79,6 @@ typedef struct host_fn {
   char results[MAX_RESULTS];
 } host_fn;
 
-// An export of the module that has one result, and whether that is an `i32`.
-typedef struct checked {
-  struct checked *next;
-  bool gives_i32;
-  char name[];
-} checked;
-
 // A handle can outlive its plug-in. It never points into the store or the worker.
 enum { IDLE, RUNNING, CANCELLING };
 typedef struct {
@@ -117,8 +110,9 @@ struct plugin {
   directory *paths;
   dependency *deps;
   wasm_engine_t *engine;
-  wasmtime_module_t *kernel, *module, *checker;
-  checked *results;
+  wasmtime_module_t *kernel, *module;
+  wasm_exporttype_vec_t exports;
+  int64_t max_instances, max_tables, max_memories;
   host_fn *functions;
   int64_t max_bytes; // for each memory, or -1
 
@@ -593,7 +587,8 @@ static bool begin_life(plugin *p) {
   p->store = wasmtime_store_new(p->engine, NULL, NULL);
   p->cx = wasmtime_store_context(p->store);
   // An element of a table needs about 8 bytes.
-  if (p->max_bytes >= 0) wasmtime_store_limiter(p->store, p->max_bytes, p->max_bytes / 8, -1, -1, -1);
+  int64_t elements = p->max_bytes < 0 ? -1 : p->max_bytes / 8;
+  wasmtime_store_limiter(p->store, p->max_bytes, elements, p->max_instances, p->max_tables, p->max_memories);
   wasmtime_context_set_epoch_deadline(p->cx, NO_LIMIT);
   wasmtime_store_epoch_deadline_callback(p->store, tick, p, NULL);
   p->linker = wasmtime_linker_new(p->engine);
@@ -628,19 +623,15 @@ static bool begin_life(plugin *p) {
   return true;
 }
 
-// The type of the function `name` that the module exports, or NULL. The caller deletes it.
-static wasm_functype_t *exported(plugin *p, const char *name, size_t len) {
-  wasm_exporttype_vec_t all;
-  wasmtime_module_exports(p->module, &all);
-  wasm_functype_t *found = NULL;
-  for (size_t i = 0; i < all.size && !found; i++) {
-    const wasm_name_t *item = wasm_exporttype_name(all.data[i]);
-    if (item->size != len || memcmp(item->data, name, len)) continue;
-    const wasm_functype_t *type = wasm_externtype_as_functype_const(wasm_exporttype_type(all.data[i]));
-    if (type) found = wasm_functype_copy(type);
+// The module owns the exported function types for the life of this handle.
+static const wasm_functype_t *exported(plugin *p, const char *name, size_t len) {
+  for (size_t i = 0; i < p->exports.size; i++) {
+    const wasm_exporttype_t *item = p->exports.data[i];
+    const wasm_name_t *key = wasm_exporttype_name(item);
+    if (key->size == len && (!len || !memcmp(key->data, name, len)))
+      return wasm_externtype_as_functype_const(wasm_exporttype_type(item));
   }
-  wasm_exporttype_vec_delete(&all);
-  return found;
+  return NULL;
 }
 
 static bool takes_nothing(const wasm_functype_t *type) { return wasm_functype_params(type)->size == 0; }
@@ -688,13 +679,11 @@ static bool begin_instance(plugin *p) {
     return false;
   }
   p->has_instance = true;
-  wasm_functype_t *hs = exported(p, "hs_init", 7);
+  const wasm_functype_t *hs = exported(p, "hs_init", 7);
   if (hs) {
-    wasm_functype_t *init = exported(p, "_initialize", 11);
+    const wasm_functype_t *init = exported(p, "_initialize", 11);
     bool reactor = init && takes_nothing(init) && !wasm_functype_results(init)->size;
-    if (init) wasm_functype_delete(init);
     size_t count = wasm_functype_results(hs)->size;
-    wasm_functype_delete(hs);
     if (reactor && !call_export(p, "_initialize", NULL, false)) return false;
     wasmtime_extern_t item;
     wasmtime_instance_export_get(p->cx, &p->instance, "hs_init", 7, &item);
@@ -712,42 +701,24 @@ static bool begin_instance(plugin *p) {
   }
   const char *names[] = {"__wasm_call_ctors", "_initialize"};
   for (int i = 0; i < 2; i++) {
-    wasm_functype_t *type = exported(p, names[i], strlen(names[i]));
+    const wasm_functype_t *type = exported(p, names[i], strlen(names[i]));
     if (!type) continue;
     bool fits = takes_nothing(type) && wasm_functype_results(type)->size == 0;
-    wasm_functype_delete(type);
     return !fits || call_export(p, names[i], NULL, false);
   }
   return true;
 }
 
-// (module (import "" "" (func (result i32))))
-static const uint8_t CHECKER[] = {0, 'a', 's', 'm', 1, 0, 0, 0, 1, 5, 1, 0x60, 0, 1, 0x7f, 2, 5, 1, 0, 0, 0, 0};
-
-// Whether the only result of the export `name` is an `i32`. `wasm_valtype_kind` aborts the program
-// for types such as `v128`. Thus a small module imports the function with the type that it must have.
-static bool gives_i32(plugin *p, const char *name) {
-  for (checked *c = p->results; c; c = c->next) {
-    if (!strcmp(c->name, name)) return c->gives_i32;
-  }
-  wasmtime_error_t *error = NULL;
-  wasmtime_extern_t item;
-  wasmtime_instance_t instance;
-  wasm_trap_t *trap = NULL;
-  if (!p->checker) error = wasmtime_module_new(p->engine, CHECKER, sizeof CHECKER, &p->checker);
-  if (!error && wasmtime_instance_export_get(p->cx, &p->instance, name, strlen(name), &item)) {
-    error = wasmtime_instance_new(p->cx, p->checker, &item, 1, &instance, &trap);
-  }
-  bool fits = !error && !trap;
-  if (error) wasmtime_error_delete(error);
-  if (trap) wasm_trap_delete(trap);
-  checked *c = malloc(sizeof *c + strlen(name) + 1);
-  if (c) {
-    c->next = p->results;
-    c->gives_i32 = fits;
-    strcpy(c->name, name);
-    p->results = c;
-  }
+// Use Wasmtime's extended value API. wasm_valtype_kind can abort for SIMD and reference types.
+static bool callable(const wasm_functype_t *type) {
+  if (!takes_nothing(type)) return false;
+  const wasm_valtype_vec_t *results = wasm_functype_results(type);
+  if (!results->size) return true;
+  if (results->size != 1) return false;
+  wasmtime_valtype_t result;
+  wasmtime_valtype_new(results->data[0], &result);
+  bool fits = result.kind == WASMTIME_VALTYPE_KIND_I32;
+  wasmtime_valtype_delete(&result);
   return fits;
 }
 
@@ -810,13 +781,10 @@ static bool start_profile(plugin *p) {
 }
 
 static int run(plugin *p) {
-  wasm_functype_t *type = exported(p, p->function, strlen(p->function));
+  const wasm_functype_t *type = exported(p, p->function, strlen(p->function));
   if (!type) return NO_FUNCTION;
-  const wasm_valtype_vec_t *results = wasm_functype_results(type);
-  bool has_code = results->size == 1;
-  bool fits = takes_nothing(type) && results->size <= 1;
-  wasm_functype_delete(type);
-  if (!fits) return BAD_SIGNATURE;
+  if (!callable(type)) return BAD_SIGNATURE;
+  bool has_code = wasm_functype_results(type)->size == 1;
 
   if ((p->spent || !p->store) && !begin_life(p)) return TRAP;
   if (p->interval_ns && !start_profile(p)) return TRAP;
@@ -824,7 +792,6 @@ static int run(plugin *p) {
   if (cancelled(p)) return broken(p);
   // The constructors come first, so that they do not change the error and the output of the call.
   if (!p->has_instance && (!set_fuel(p, p->init_fuel) || !begin_instance(p))) return broken(p);
-  if (has_code && !gives_i32(p, p->function)) return BAD_SIGNATURE;
   if (!set_fuel(p, p->fuel)) return broken(p);
   uint64_t input = 0;
   if (!kernel_call(p, p->cx, ERROR_SET, 0, 0, NULL) || !kernel_call(p, p->cx, RESET, 0, 0, NULL) ||
@@ -964,6 +931,12 @@ plugin *extism_blood_new(int64_t max_pages, bool metered, uint64_t fuel, uint64_
   p->wasi = wasi;
   p->wasi_output = output;
   return p;
+}
+
+void extism_blood_store_limits(plugin *p, int64_t instances, int64_t tables, int64_t memories) {
+  p->max_instances = instances;
+  p->max_tables = tables;
+  p->max_memories = memories;
 }
 
 // Keep the plug-in handle on failure so the caller can read Wasmtime's error before closing it.
@@ -1111,7 +1084,9 @@ plugin *extism_blood_duplicate(plugin *source) {
   p->sample_limit = source->sample_limit;
   p->kernel = wasmtime_module_clone(source->kernel);
   p->module = wasmtime_module_clone(source->module);
+  wasmtime_module_exports(p->module, &p->exports);
   p->max_bytes = source->max_bytes;
+  extism_blood_store_limits(p, source->max_instances, source->max_tables, source->max_memories);
   p->metered = source->metered;
   p->fuel = source->fuel;
   p->init_fuel = source->init_fuel;
@@ -1240,6 +1215,7 @@ bool extism_blood_compile(plugin *p, const uint8_t *name, size_t n, const uint8_
     return false;
   }
   p->module = module;
+  wasmtime_module_exports(module, &p->exports);
   return order_modules(p);
 }
 
@@ -1294,10 +1270,23 @@ uint64_t extism_blood_consumed(plugin *p) {
   return p->consumed;
 }
 
-bool extism_blood_has(plugin *p, const uint8_t *name, size_t len) {
-  wasm_functype_t *type = exported(p, (const char *)name, len);
-  if (type) wasm_functype_delete(type);
-  return type != NULL;
+bool extism_blood_has(plugin *p, const uint8_t *name, size_t len, bool require_callable) {
+  const wasm_functype_t *type = exported(p, (const char *)name, len);
+  return type && (!require_callable || ((!len || !memchr(name, 0, len)) && callable(type)));
+}
+
+uint64_t extism_blood_export_count(plugin *p) { return p->exports.size; }
+
+bool extism_blood_export_info(plugin *p, uint64_t i, uint64_t *params, uint64_t *results, bool *can_call) {
+  if (i >= p->exports.size) return false;
+  const wasm_exporttype_t *item = p->exports.data[i];
+  const wasm_functype_t *type = wasm_externtype_as_functype_const(wasm_exporttype_type(item));
+  if (!type) return false;
+  const wasm_name_t *name = wasm_exporttype_name(item);
+  *params = wasm_functype_params(type)->size;
+  *results = wasm_functype_results(type)->size;
+  *can_call = (!name->size || !memchr(name->data, 0, name->size)) && callable(type);
+  return true;
 }
 
 uint64_t extism_blood_id(plugin *p) { return p->id; }
@@ -1401,6 +1390,12 @@ int32_t extism_blood_answer_number(plugin *p, uint64_t bits) {
 static uint64_t give(const void *from, size_t len, uint8_t *out, size_t cap) {
   if (len && cap >= len) memcpy(out, from, len);
   return len;
+}
+
+uint64_t extism_blood_export_name(plugin *p, uint64_t i, uint8_t *out, size_t cap) {
+  if (i >= p->exports.size) return 0;
+  const wasm_name_t *name = wasm_exporttype_name(p->exports.data[i]);
+  return give(name->data, name->size, out, cap);
 }
 
 // Serialize only on request, after the worker has returned. Repeated reads use the same bytes.
@@ -1511,14 +1506,11 @@ void extism_blood_close(plugin *p) {
   clear(&p->stdin_bytes);
   clear(&p->out.buf);
   clear(&p->err.buf);
-  if (p->module) wasmtime_module_delete(p->module);
-  if (p->kernel) wasmtime_module_delete(p->kernel);
-  if (p->checker) wasmtime_module_delete(p->checker);
-  while (p->results) {
-    checked *c = p->results;
-    p->results = c->next;
-    free(c);
+  if (p->module) {
+    wasm_exporttype_vec_delete(&p->exports);
+    wasmtime_module_delete(p->module);
   }
+  if (p->kernel) wasmtime_module_delete(p->kernel);
   if (p->engine) wasm_engine_delete(p->engine);
   while (p->functions) {
     host_fn *f = p->functions;

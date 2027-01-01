@@ -50,6 +50,26 @@ If a module starts with more memory than the limit, it loads, but each call fail
 The limit is for each memory, and not for all together. It also applies to each table. The Rust SDK is different here, see
 [Differences](differences.md).
 
+## Limit the number of resources
+
+In the development version, the host can set three limits in [`EngineConfig`](reference.md#engineconfig).
+Each open plug-in has its own Wasmtime store. The limits apply to the kernel, the main module
+and all linked modules together. An unset limit uses the Wasmtime default.
+
+| Setting | What it counts |
+| --- | --- |
+| `max_instances` | Wasm instances, including the Extism kernel |
+| `max_memories` | Linear memories, including the kernel memory |
+| `max_tables` | Wasm tables |
+
+For example, with `max_memories: .Some(3)` and `with_max_pages(256)`, the store can have
+at most three linear memories of 16 MiB each. The kernel uses one of them.
+Each memory still has its own limit. Free space in one does not increase the limit of another.
+The 48 MiB bound excludes tables, compiled code and host allocations. Each pool member has its own bound.
+
+If the kernel cannot fit, opening an instance fails with `LoadError.Invalid`. If a linked module
+or the main module cannot fit, the first call fails with `CallError.Trap`.
+
 ## Stack
 
 The Wasm stack has 8 MiB. Deep recursion ends with `Trap`. This limit is fixed.

@@ -58,6 +58,10 @@ pub struct HostCall {
     pub module: str
     pub name: str
     pub args: Vec<Value>
+    /// Identifier of the calling instance. Zero is reserved for calls made by test code.
+    pub plugin_id: u64 = 0
+    /// Whole milliseconds left when the closure receives control. None means no deadline.
+    pub remaining_ms: Option<u64> = .None
 }
 
 /// The first argument, as text. Bytes that are not UTF-8 become U+FFFD.

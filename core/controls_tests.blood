@@ -1,0 +1,141 @@
+namespace extism
+
+test "runtime controls give each host callback its instance and remaining time" {
+    provide { Live, std.Log.Null } {
+        let p = shouter()?
+        defer Plugin.close(move p)
+        let id = p.id()
+        let _ = p.call_with("run", [], { c =>
+            assert c.plugin_id == id && c.remaining_ms == .None
+            "ok"
+        })?
+        let manifest = Manifest.new(std.bytes.of_str(SHOUT)).with_timeout_ms(3000)
+        let timed = Plugin.open(move manifest, [HostFn.block("shout")])?
+        defer Plugin.close(move timed)
+        let next_id = timed.id()
+        assert next_id != id
+        let _ = timed.call_with_results("run", [], { c =>
+            assert c.plugin_id == next_id
+            assert c.remaining_ms is .Some(left) && left > 0 && left <= 3000
+            [Value.Block { data: [] }]
+        })?
+    }
+}
+
+test "runtime controls isolate config changes and preserve them across reset" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(env().with_config("k", "original"))?
+        defer CompiledPlugin.close(move code)
+        let p = code.instantiate([])?
+        defer Plugin.close(move p)
+        let other = code.instantiate([])?
+        defer Plugin.close(move other)
+        let _ = p.call_text("set", "kvalue")?
+        p.set_config("k", "changed")
+        assert p.call_text("config", "k")? == "changed"
+        assert p.call_text("get", "k")? == "value"
+        assert other.call_text("config", "k")? == "original"
+        p.reset()
+        assert p.call_text("config", "k")? == "changed"
+        p.remove_config("k")
+        assert p.call_text("config", "k")? == ""
+        p.set_config("new", "value")
+        assert p.call_text("config", "new")? == "value"
+        p.restore_config()
+        assert p.call_text("config", "k")? == "original"
+        assert p.call_text("config", "new")? == ""
+    }
+}
+
+test "runtime controls restore pool configuration after success and failure" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(env().with_config("k", "original"))?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 1)?
+        defer PluginPool.close(move pool)
+        let token = pool.token()
+        token.try_with({ mut p => p.set_config("k", "temporary") })?
+        let result = token.try_with({ mut p =>
+            assert p.call_text("config", "k")? == "original"
+            p.remove_config("k")
+            p.call_text("missing", "")?
+        }) catch {
+            CallError.NoFunction { .. } => "missing"
+            _ => ?
+        }
+        assert result == "missing"
+        assert token.try_with({ mut p => p.call_text("config", "k")? })? == "original"
+    }
+}
+
+test "runtime controls inspect exports without running a start function" {
+    provide { Live, std.Log.Null } {
+        let text = r#"(module (func $start unreachable) (start $start)
+          (memory (export "memory") 1)
+          (func (export "ok"))
+          (func (export "code") (result i32) i32.const 0)
+          (func (export "takes") (param i32))
+          (func (export "wrong") (result i64) i64.const 0)
+          (func (export "a\00b")))"#
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(text)))?
+        defer CompiledPlugin.close(move code)
+        let functions = code.exported_functions()
+        assert functions.len() == 5
+        assert functions[0] == ExportedFunction { name: "ok", params: 0, results: 0, callable: true }
+        assert functions[1] == ExportedFunction { name: "code", params: 0, results: 1, callable: true }
+        assert functions[2] == ExportedFunction { name: "takes", params: 1, results: 0, callable: false }
+        assert functions[3] == ExportedFunction { name: "wrong", params: 0, results: 1, callable: false }
+        assert functions[4].name == "a\x00b" && !functions[4].callable
+        let p = code.instantiate([])?
+        defer Plugin.close(move p)
+        assert functions == p.exported_functions()
+        for f in functions {
+            assert p.has(f.name)
+            assert code.can_call(f.name) == f.callable && p.can_call(f.name) == f.callable
+        }
+        assert !p.can_call("absent") && !code.can_call("memory")
+        assert p.last_call() == .None
+        let refused: Result<str, CallError> = try p.call_text("wrong", "")
+        assert refused is .Err(CallError.BadSignature { .. })
+        let failed: Result<str, CallError> = try p.call_text("ok", "")
+        assert failed is .Err(CallError.Trap { .. })
+    }
+}
+
+test "runtime controls enforce store counts for linked modules and fresh instances" {
+    provide { Live, std.Log.Null } {
+        let text = r#"(module (memory 1) (table 1 funcref) (func (export "run") (result i32) i32.const 0))"#
+        let dep = "(module (memory 1))"
+        for settings in [
+            EngineConfig { max_instances: .Some(2) }
+            EngineConfig { max_memories: .Some(2) }
+            EngineConfig { max_tables: .Some(0) }
+            EngineConfig { max_instances: .Some(3), max_memories: .Some(3), max_tables: .Some(1) }
+        ] {
+            let manifest = Manifest.new(std.bytes.of_str(text)).with_module("dep", std.bytes.of_str(dep))
+            let code = CompiledPlugin.new(move manifest, settings)?
+            defer CompiledPlugin.close(move code)
+            let p = code.instantiate([])?
+            defer Plugin.close(move p)
+            for _ in 0..2 {
+                let result: Result<str, CallError> = try p.call_text("run", "")
+                if settings.max_instances == .Some(3) { assert result == .Ok("") }
+                else { assert result is .Err(CallError.Trap { .. }) }
+                p.reset()
+            }
+        }
+    }
+}
+
+test "runtime controls refuse a store without room for the kernel" {
+    provide { Live } {
+        for limits in [EngineConfig { max_instances: .Some(0) }, EngineConfig { max_memories: .Some(0) }] {
+            let p = Plugin.open(edge(), [], limits) catch {
+                LoadError.Invalid { message } => { assert !message.is_empty(); continue }
+                _ => ?
+            }
+            p.close()
+            assert false
+        }
+    }
+}
