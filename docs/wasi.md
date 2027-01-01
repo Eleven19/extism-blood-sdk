@@ -12,7 +12,7 @@ system functions it can use. This guide uses WASI Preview 1 and a command with a
 
 ## Build the two programs
 
-Use the [tools for this SDK](install.md), including Blood 0.0.28, Clang and `wasm-ld`. The example uses the SDK in
+Use the [tools for this SDK](install.md), including Blood 0.0.30, Clang and `wasm-ld`. The example uses the SDK in
 this repository. For your own host, use version 0.2.0 or later of the SDK.
 
 If you do not have the repository, get it first.
@@ -139,7 +139,7 @@ The host uses the local `extism` package. The dependency in its package file per
 ```blood examples/wasi/guest/main.blood
 ```
 
-Blood supplies `std.sys.Stdio` on `wasm32-wasip1`. In Blood 0.0.28, the file service is unavailable on this target.
+Blood supplies `std.sys.Stdio` on `wasm32-wasip1`. In Blood 0.0.30, the file service is unavailable on this target.
 The guest uses a small C file for two operations, reading the name and saving a new pass. Blood compiles it into
 the Wasm file. It runs with the same permissions as the rest of the guest.
 

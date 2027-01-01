@@ -3,7 +3,7 @@
 Run [Extism](https://extism.org) plug-ins in [Blood](https://github.com/anomalyco/blood) programs.
 
 > [!WARNING]
-> This package is experimental, and Blood is pre-alpha. The package is pinned to Blood 0.0.28. A later Blood release can
+> This package is experimental, and Blood is pre-alpha. The package is pinned to Blood 0.0.30. A later Blood release can
 > break it.
 
 An Extism plug-in is a WebAssembly module, written in one of many languages. This SDK loads it, calls its functions, and
@@ -14,7 +14,7 @@ This is a community project. It is not an official Extism or Blood package.
 
 ## Start
 
-You need Blood 0.0.28, and `clang` from LLVM 22. The SDK works on Linux x86-64, macOS with an Apple chip, and Windows x86-64.
+You need Blood 0.0.30, and `clang` from LLVM 22. The SDK works on Linux x86-64, macOS with an Apple chip, and Windows x86-64.
 [Install](docs/install.md) tells you more.
 
 ```sh

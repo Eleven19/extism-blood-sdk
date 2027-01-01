@@ -49,8 +49,10 @@ if [ -z "${PDK:-}" ]; then
   git -C "$PDK" checkout -q FETCH_HEAD
 fi
 
+# Build the pinned PDK examples with the SDK toolchain, even when the PDK pins an older one.
+toolchain=$(sed -n 's/.*toolchain: "\([^"]*\)".*/\1/p' workspace.blood)
 for plugin in greet count loud relay; do
-  (cd "$PDK" && blood build "$plugin.$plugin" --target wasm32-unknown-unknown --emit cdylib -o "$work/$plugin.wasm") &
+  (cd "$PDK" && BLOOD_TOOLCHAIN="$toolchain" blood build "$plugin.$plugin" --target wasm32-unknown-unknown --emit cdylib -o "$work/$plugin.wasm") &
 done
 wait
 for program in acceptance greet loud relay; do

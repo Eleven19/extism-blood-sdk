@@ -28,7 +28,7 @@ pub fn Plan.read(path: str) -> Plan needs { std.sys.Fs } fails { NoPlan } {
     }
     let plan = std.json.decode<Plan>(text) catch { bad => fail NoPlan { message: "$path: ${bad.format()}" } }
     if plan.payments.is_empty() { fail NoPlan { message: "$path: there is no payment plug-in" } }
-    let folder = std.path.parent(path) ?? "."
+    let folder = std.path.parent_in(std.path.host_flavor(), path) ?? "."
     plan.inventory.module = std.path.join(folder, plan.inventory.module)
     for plug in mut plan.rentals { plug.module = std.path.join(folder, plug.module) }
     for plug in mut plan.payments { plug.module = std.path.join(folder, plug.module) }

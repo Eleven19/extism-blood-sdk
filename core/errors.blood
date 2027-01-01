@@ -34,7 +34,7 @@ pub enum CallError {
     NoFunction { name: str }
     /// The function takes parameters, or its result is not one `i32`.
     BadSignature { name: str }
-    /// The answer of a host function has the wrong type, or the call has no closure for host functions.
+    /// A host answer has the wrong number or types of results, or the call has no host closure.
     BadReply { name: str }
     /// The variables of the plug-in would need more memory than the manifest allows.
     VarsFull { max_bytes: u64 }

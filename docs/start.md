@@ -2,7 +2,7 @@
 
 This guide makes a program that loads a plug-in and calls it.
 
-You need [Blood](https://github.com/anomalyco/blood) 0.0.28 and `clang` from LLVM 22. [Install](install.md) tells you how
+You need [Blood](https://github.com/anomalyco/blood) 0.0.30 and `clang` from LLVM 22. [Install](install.md) tells you how
 to get them. You also need a plug-in. This guide uses `count_vowels`, one of the
 [plug-ins that Extism publishes](https://github.com/extism/plugins). It is written in Rust. The language of a plug-in has no
 effect on the host.

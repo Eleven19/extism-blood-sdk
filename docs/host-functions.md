@@ -41,6 +41,23 @@ the call fails with `BadReply`. If the paths of the closure have different types
 
 A plug-in in another language can import from a module with a different name. Set the field `module` of `HostFn` for that.
 
+## Return several values
+
+This feature requires the development version after 0.4.0. A host function can return up to 16 values.
+For example, a ticket office can return a seat number and a passenger name in one call. The plug-in
+imports `seat` with two results, an `i32` for the number and an `i64` for the name block.
+
+```blood docs/snippets/snippets_tests.blood#returns a seat number and a name
+```
+
+Set `result` to the first type and put the rest in `more_results`, in order.
+With [`call_with_results`](reference.md#plugincall_with_results), the closure returns a list for every
+host function. Use an empty list for no results and a list of one value for one result. If the count
+or a type is wrong, the call fails with `BadReply`. The plug-in receives the values only after all checks pass.
+
+The plug-in still sends one output block to the host. Use [`call_with`](reference.md#plugincall_with)
+as before if each host function returns at most one value.
+
 ## Fail in a host function
 
 The closure can fail with an error type of your own. The plug-in stops, and `call_with` gives that same error to its caller,

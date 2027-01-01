@@ -18,6 +18,8 @@ pub struct HostFn {
     pub name: str
     pub params: Vec<ValType> = [.Block]
     pub result: Option<ValType> = .Some(.Block)
+    /// The types after the first result, in order. Use [[Plugin.call_with_results]] for several results.
+    pub more_results: Vec<ValType> = []
     /// The module from which the plug-in imports the function.
     pub module: str = "extism:host/user"
 }
@@ -69,6 +71,7 @@ pub fn HostCall.bytes(c: HostCall) -> Vec<u8> fails { CallError } {
 
 /// The most parameters that a function can have. `shim.c` has the same number.
 priv const MAX_PARAMS: u64 = 16
+priv const MAX_RESULTS: u64 = 16
 
 /// Makes the functions known to Wasmtime.
 priv fn define_all(raw: Raw, functions: [HostFn]) needs { Wasmtime } fails { LoadError } {
@@ -78,6 +81,10 @@ priv fn define_all(raw: Raw, functions: [HostFn]) needs { Wasmtime } fails { Loa
             "is a function of Extism"
         } else if f.params.len() > MAX_PARAMS {
             "has more than $MAX_PARAMS parameters"
+        } else if !f.more_results.is_empty() && !f.result.is_some() {
+            "needs a first result before more results"
+        } else if f.more_results.len() >= MAX_RESULTS {
+            "has more than $MAX_RESULTS results"
         } else if functions[0..i].any({ g => g.name == f.name && g.module == f.module }) {
             "is there two times"
         } else {
@@ -86,8 +93,10 @@ priv fn define_all(raw: Raw, functions: [HostFn]) needs { Wasmtime } fails { Loa
         if !problem.is_empty() { fail LoadError.Invalid { message: "the host function `${f.name}` $problem" } }
         let params: Vec<u8> = []
         for param in f.params { params.push(letter(param)) }
-        let result: u8 = match f.result { .Some(t) => letter(t), .None => 0 }
-        if !Wasmtime.define(raw, std.bytes.of_str(f.module), std.bytes.of_str(f.name), params, result) {
+        let results: Vec<u8> = []
+        if f.result is .Some(t) { results.push(letter(t)) }
+        for t in f.more_results { results.push(letter(t)) }
+        if !Wasmtime.define(raw, std.bytes.of_str(f.module), std.bytes.of_str(f.name), params, results) {
             fail LoadError.Invalid { message: "out of memory" }
         }
     }
@@ -114,17 +123,25 @@ priv fn read_args(raw: Raw, f: HostFn) -> Vec<Value> needs { Wasmtime } {
     args
 }
 
-/// Gives `value` to the plug-in as the answer of `f`, and returns the next event.
-priv fn reply(raw: Raw, f: HostFn, move value: Value) -> i32 needs { Wasmtime } fails { CallError } {
-    match (f.result, value) {
-        (.Some(.Block), .Block { data }) => Wasmtime.answer(raw, data)
-        (.Some(.I32), .I32 { v }) => Wasmtime.answer_number(raw, bits32(v))
-        (.Some(.I64), .I64 { v }) => Wasmtime.answer_number(raw, bits64(v))
-        (.Some(.F32), .F32 { v }) => Wasmtime.answer_number(raw, std.f32.to_bits(v).to_u64())
-        (.Some(.F64), .F64 { v }) => Wasmtime.answer_number(raw, std.f64.to_bits(v))
-        (.None, .None) => Wasmtime.answer(raw, [])
-        _ => fail CallError.BadReply { name: f.name.clone() }
+/// The guest stays stopped until all values match its import.
+priv fn reply(raw: Raw, f: HostFn, values: [Value]) -> i32 needs { Wasmtime } fails { CallError } {
+    let .Some(first) = f.result else {
+        if !values.is_empty() { fail CallError.BadReply { name: f.name.clone() } }
+        return Wasmtime.resume(raw)
     }
+    if values.len() != 1 + f.more_results.len() { fail CallError.BadReply { name: f.name.clone() } }
+    for i in 0..values.len() {
+        let kind = if i == 0 { first } else { f.more_results[i - 1] }
+        match (kind, values[i]) {
+            (.Block, .Block { data }) => Wasmtime.set_result(raw, i, data, 0)
+            (.I32, .I32 { v }) => Wasmtime.set_result(raw, i, [], bits32(v))
+            (.I64, .I64 { v }) => Wasmtime.set_result(raw, i, [], bits64(v))
+            (.F32, .F32 { v }) => Wasmtime.set_result(raw, i, [], std.f32.to_bits(v).to_u64())
+            (.F64, .F64 { v }) => Wasmtime.set_result(raw, i, [], std.f64.to_bits(v))
+            _ => fail CallError.BadReply { name: f.name.clone() }
+        }
+    }
+    Wasmtime.resume(raw)
 }
 
 /// The number with the bits of `bits`, in two's complement.
