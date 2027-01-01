@@ -51,7 +51,7 @@ blood new hello >/dev/null
 cd hello
 add extism "$root/README.md"
 block "$root/README.md" "namespace hello" >main.blood
-curl -fsSL --retry 3 -o count_vowels.wasm https://github.com/extism/plugins/releases/download/v1.1.1/count_vowels.wasm
+"${PYTHON:-python3}" "$root/scripts/guest_fixtures.py" --rust-only .
 [ "$(blood run | tr -d '\r')" = '{"count":3,"total":3,"vowels":"aeiouAEIOU"}' ] || fail "the program of the README"
 echo "ok: the program of the README"
 

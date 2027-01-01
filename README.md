@@ -116,9 +116,16 @@ scripts/readme_test.sh                       # follows this README in an empty f
 cd site && blood check && blood lint && blood test
 ```
 
-`acceptance.sh` runs the examples of the PDK in this SDK, in the Extism CLI and in
-[libextism](https://github.com/extism/extism/releases). Set `LIBEXTISM` to the folder that has `extism.h` and the library. The
-script skips what is not installed.
+`acceptance.sh` compares Blood, Rust and C plug-ins in this SDK, the Extism CLI and
+[libextism](https://github.com/extism/extism/releases). Set `LIBEXTISM` to the folder that has `extism.h` and the library.
+Outside CI, the script skips comparisons with hosts that are not installed.
+
+The script downloads the [Rust plug-in](https://github.com/extism/plugins/tree/v1.1.1/count_vowels) and the
+[C PDK header](https://github.com/extism/c-pdk/tree/v1.1.0). It checks both SHA-256 values before use.
+It builds the [C plug-in](scripts/c_guest.c) with the same Clang and `wasm-ld` that Blood uses.
+
+The Rust plug-in counts the two letters `o` in `Hello, World!`. Two calls to one open plug-in give running totals
+of 2 and 4. Two requests on the same pool worker give 2 and 2 because the pool clears the variables after each request.
 
 To add a page to the site, write `docs/NAME.md`, and add it to `sections` in [`site/pages.blood`](site/pages.blood). A code block
 that starts with ```` ```blood docs/snippets/calls.blood#best ```` takes its code from that file, so the tests compile it. The build
