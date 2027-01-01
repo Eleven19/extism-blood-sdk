@@ -1,0 +1,78 @@
+/// Inspect a local Wasm binary or text file without starting the guest.
+namespace programs.inspect
+
+priv fn types(values: [extism.WasmType]) -> str {
+    let names: Vec<str> = []
+    for value in values {
+        names.push(match value {
+            .I32 => "i32", .I64 => "i64", .F32 => "f32", .F64 => "f64", .V128 => "v128"
+            .FuncRef => "funcref", .ExternRef => "externref", .OtherRef => "ref"
+        })
+    }
+    "(${std.text.join(names, ", ")})"
+}
+
+priv fn signature(s: extism.FunctionSignature) -> str {
+    "${types(s.params)} -> ${types(s.results)}"
+}
+
+priv fn problem(p: extism.ImportProblem) -> str {
+    match p {
+        .Missing => "missing import"
+        .WasiDisabled => "WASI Preview 1 is off"
+        .Deferred => "needs a runtime check"
+        .WrongSignature { expected, provided } => "expected ${signature(expected)}, found ${signature(provided)}"
+    }
+}
+
+priv fn inspect(move manifest: extism.Manifest, functions: [extism.HostFn]) -> u8
+    needs { extism.Wasmtime, std.sys.Stdio } fails { extism.LoadError, std.sys.IoError }
+{
+    let code = extism.CompiledPlugin.new(move manifest)?
+    defer extism.CompiledPlugin.close(move code)
+    for f in code.imported_functions()? {
+        std.sys.Stdio.write_out("import ${std.json.encode(f.source)} needs ${std.json.encode(f.module)} ${std.json.encode(f.name)} ${signature(f.signature)}\n")?
+    }
+    for f in code.exported_functions() {
+        let status = if f.callable { "callable" } else { "incompatible entry point" }
+        std.sys.Stdio.write_out("export ${std.json.encode(f.name)}  $status\n")?
+    }
+    let report = code.check_compatibility(functions)?
+    for issue in report.issues {
+        std.sys.Stdio.write_out("${std.json.encode(issue.source)} needs ${std.json.encode(issue.module)} ${std.json.encode(issue.name)}  ${problem(issue.problem)}\n")?
+    }
+    if !report.issues.is_empty() { return 1 }
+    std.sys.Stdio.write_out("All imports matched.\n")?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, extism.Live } {
+        let args = std.os.args()
+        let usage = "Usage: inspect FILE [--block NAME]... [--wasi]"
+        if args.is_empty() { std.sys.Stdio.eprintln(usage); return 2 }
+        let functions: Vec<extism.HostFn> = []
+        let wasi = false
+        let i: u64 = 1
+        while i < args.len() {
+            if args[i] == "--wasi" {
+                wasi = true
+            } else if args[i] == "--block" && i + 1 < args.len() {
+                i += 1
+                functions.push(extism.HostFn.block(args[i]))
+            } else {
+                std.sys.Stdio.eprintln(usage)
+                return 2
+            }
+            i += 1
+        }
+        let manifest = extism.Manifest.file(args[0]) catch {
+            std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln(kind.message()); return 2 }
+        }
+        if wasi { manifest = manifest.with_wasi() }
+        inspect(move manifest, functions) catch {
+            extism.LoadError.Invalid { message } => { std.sys.Stdio.eprintln(std.json.encode(message)); 2 }
+            _ => { std.sys.Stdio.eprintln("Cannot inspect this file."); 2 }
+        }
+    }
+}

@@ -8,6 +8,15 @@ const ECHO: str = r#"(module
   (import "extism:host/env" "output_set" (func $output (param i64 i64)))
   (func (export "echo") (call $output (call $offset) (call $length))))"#
 
+test "inspection checks a ticket host before opening it" {
+    provide { extism.Live } {
+        let guest = r#"(module (import "extism:host/user" "stamp" (func (param i64) (result i64))))"#
+        let code = extism.CompiledPlugin.new(extism.Manifest.new(std.bytes.of_str(guest)))?
+        defer extism.CompiledPlugin.close(move code)
+        assert check_ticket(code)?.issues.is_empty()
+    }
+}
+
 test "returns its input" {
     provide { std.Log.Null, extism.Live } {
         let plugin = extism.Plugin.open(extism.Manifest.new(std.bytes.of_str(ECHO)), [])?

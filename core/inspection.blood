@@ -1,0 +1,150 @@
+/// Inspect imports and compare function signatures without running guest code.
+namespace extism
+
+/// A Wasm type as seen in a module. A block offset has type I64.
+@derive(Copy, Eq, Show)
+pub enum WasmType {
+    I32
+    I64
+    F32
+    F64
+    V128
+    FuncRef
+    ExternRef
+    /// A more specific reference type. Wasmtime must check its compatibility.
+    OtherRef
+}
+
+/// Parameters and results in declaration order.
+@derive(Eq, Show)
+pub struct FunctionSignature {
+    pub params: Vec<WasmType>
+    pub results: Vec<WasmType>
+}
+
+/// A function required by the main module or a linked module.
+@derive(Eq, Show)
+pub struct ImportedFunction {
+    /// The module that needs this function. The main module is called `main`.
+    pub source: str
+    /// The namespace that supplies the function.
+    pub module: str
+    pub name: str
+    pub signature: FunctionSignature
+}
+
+/// Why the checker could not confirm an import.
+@derive(Eq, Show)
+pub enum ImportProblem {
+    Missing
+    WasiDisabled
+    WrongSignature { expected: FunctionSignature, provided: FunctionSignature }
+    /// A linked memory, table, global or complex reference needs a runtime check.
+    Deferred
+}
+
+/// One unresolved import, including the module that requested it.
+@derive(Eq, Show)
+pub struct ImportIssue {
+    pub source: str
+    pub module: str
+    pub name: str
+    pub problem: ImportProblem
+}
+
+/// Each unresolved import appears once. An empty list confirms import checks only.
+@derive(Eq, Show)
+pub struct CompatibilityReport {
+    pub issues: Vec<ImportIssue>
+}
+
+/// List imported functions in dependency order, then the main module. Keep repeated imports.
+pub fn CompiledPlugin.imported_functions(c: CompiledPlugin) -> Vec<ImportedFunction>
+    needs { Wasmtime } fails { LoadError }
+{
+    list_imports(c.raw)?
+}
+
+/// List imports without changing guest state or the result of the last call.
+pub fn Plugin.imported_functions(p: Plugin) -> Vec<ImportedFunction>
+    needs { Wasmtime } fails { LoadError }
+{
+    list_imports(p.raw)?
+}
+
+priv fn import_text(scan: RawImports, field: u32) -> str needs { Wasmtime } {
+    std.text.from_utf8_lossy(read_all({ mut out => Wasmtime.import_field(scan, field, mut out) }))
+}
+
+priv fn import_types(scan: RawImports, field: u32) -> Vec<WasmType> needs { Wasmtime } {
+    let bytes = read_all({ mut out => Wasmtime.import_field(scan, field, mut out) })
+    let types: Vec<WasmType> = []
+    for byte in bytes {
+        types.push(match byte {
+            0 => .I32
+            1 => .I64
+            2 => .F32
+            3 => .F64
+            4 => .V128
+            6 => .FuncRef
+            7 => .ExternRef
+            _ => .OtherRef
+        })
+    }
+    types
+}
+
+priv fn signature_of(scan: RawImports, field: u32) -> FunctionSignature needs { Wasmtime } {
+    FunctionSignature { params: import_types(scan, field), results: import_types(scan, field + 1) }
+}
+
+priv fn list_imports(raw: Raw) -> Vec<ImportedFunction> needs { Wasmtime } fails { LoadError } {
+    let scan = Wasmtime.imports(raw) ?? fail LoadError.Invalid { message: "cannot allocate import list" }
+    defer Wasmtime.imports_close(scan)
+    let functions: Vec<ImportedFunction> = []
+    let function = false
+    let found = false
+    while Wasmtime.import_next(scan, false, mut function, mut found) {
+        if function {
+            functions.push(ImportedFunction {
+                source: import_text(scan, 0), module: import_text(scan, 1)
+                name: import_text(scan, 2), signature: signature_of(scan, 3)
+            })
+        }
+    }
+    functions
+}
+
+/// Check the declared host functions, kernel, WASI and linked modules. This does not open
+/// WASI paths, start a worker or run guest code. Invalid host declarations give [[LoadError]].
+pub fn CompiledPlugin.check_compatibility(c: CompiledPlugin, functions: [HostFn]) -> CompatibilityReport
+    needs { Wasmtime } fails { LoadError }
+{
+    let raw = Wasmtime.duplicate(c.raw) ?? fail LoadError.Invalid { message: "cannot copy compiled modules" }
+    defer Wasmtime.close(raw)
+    define_all(raw, functions)?
+    if !Wasmtime.prepare_check(raw) { fail LoadError.Invalid { message: read_text(raw, ERROR) } }
+    let scan = Wasmtime.imports(raw) ?? fail LoadError.Invalid { message: "cannot allocate import list" }
+    defer Wasmtime.imports_close(scan)
+    let issues: Vec<ImportIssue> = []
+    let function = false
+    let found = false
+    while Wasmtime.import_next(scan, true, mut function, mut found) {
+        let module = import_text(scan, 1)
+        let problem: ImportProblem = if !found {
+            if module == "wasi_snapshot_preview1" && !Wasmtime.has_wasi(raw) { .WasiDisabled } else { .Missing }
+        } else if !function {
+            .Deferred
+        } else {
+            let expected = signature_of(scan, 3)
+            let provided = signature_of(scan, 5)
+            if expected.params.contains(.OtherRef) || expected.results.contains(.OtherRef)
+                || provided.params.contains(.OtherRef) || provided.results.contains(.OtherRef) {
+                .Deferred
+            } else if expected == provided { continue }
+            else { .WrongSignature { expected, provided } }
+        }
+        issues.push(ImportIssue { source: import_text(scan, 0), module, name: import_text(scan, 2), problem })
+    }
+    CompatibilityReport { issues }
+}

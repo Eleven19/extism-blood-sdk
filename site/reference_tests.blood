@@ -20,6 +20,8 @@ test "has the public items of both packages" {
                      "ProfileConfig", "GuestProfile", "WasmFrame", "Plugin.last_trace", "Plugin.last_profile",
                      "Plugin.set_config", "Plugin.remove_config", "Plugin.restore_config", "ExportedFunction",
                      "Plugin.can_call", "CompiledPlugin.can_call", "Plugin.exported_functions", "CompiledPlugin.exported_functions",
+                     "WasmType", "FunctionSignature", "ImportedFunction", "ImportProblem", "ImportIssue", "CompatibilityReport",
+                     "CompiledPlugin.imported_functions", "Plugin.imported_functions", "CompiledPlugin.check_compatibility",
                      "PoolError", "Plugin.last_call", "CallStats",
                      "Observability", "CallEvent", "CallMetrics", "CallOutcome", "CallOutcome.label",
                      "Plugin.metrics", "Plugin.last_event",

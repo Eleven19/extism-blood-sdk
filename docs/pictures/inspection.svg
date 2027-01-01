@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 307">
+<rect class="p-shadow" x="11" y="13" width="578" height="282" rx="16"/>
+<rect class="p-room-host" x="7" y="9" width="578" height="282" rx="16"/>
+<text class="p-mid" x="296" y="40">Before the first call</text>
+<rect class="p-card" x="26" y="60" width="162" height="176" rx="14"/>
+<text class="p-mid" x="107" y="88">Ticket plug-in</text>
+<use href="#cast-plugin" x="69" y="95" width="76" height="97"/>
+<text class="p-mid p-ask" x="107" y="217">Needs stamp</text>
+<path class="p-line-ask" d="M188 144H228" marker-end="url(#cast-to-host)"/>
+<use href="#cast-notebook" x="251" y="92" width="90" height="103"/>
+<text class="p-mid" x="296" y="81">Check</text>
+<text class="p-mid" x="296" y="217">(i64) → (i64)</text>
+<path class="p-line-answer" d="M404 144H364" marker-end="url(#cast-to-plugin)"/>
+<rect class="p-card" x="404" y="60" width="162" height="176" rx="14"/>
+<text class="p-mid" x="485" y="88">Host</text>
+<use href="#cast-host" x="447" y="95" width="76" height="97"/>
+<text class="p-mid p-answer" x="485" y="217">Offers stamp</text>
+<text class="p-mid p-quiet" x="296" y="270">The names and types match. No ticket was stamped.</text>
+</svg>

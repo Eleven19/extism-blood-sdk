@@ -1,0 +1,130 @@
+namespace extism
+
+priv fn inspection_guest() -> Manifest {
+    Manifest.new(std.bytes.of_str(r#"(module
+        (import "extism:host/env" "input_length" (func (result i64)))
+        (import "extism:host/user" "shout" (func (param i64) (result i64)))
+        (import "prices" "quote" (func (param i32 f64) (result f32 i64)))
+        (func $start unreachable) (start $start)
+        (func (export "run")))"#))
+}
+
+test "inspection reports all host mismatches without running a start function" {
+    provide { Live, std.Log.Null } {
+        let code = CompiledPlugin.new(inspection_guest())?
+        defer CompiledPlugin.close(move code)
+        let imports = code.imported_functions()?
+        assert imports.len() == 3
+        let expected = FunctionSignature { params: [.I32, .F64], results: [.F32, .I64] }
+        assert imports[2] == ImportedFunction {
+            source: "main", module: "prices", name: "quote", signature: expected.clone()
+        }
+        let wrong = HostFn { module: "prices", name: "quote" }
+        let report = code.check_compatibility([wrong])?
+        assert report.issues.len() == 2
+        assert report.issues[0] == ImportIssue {
+            source: "main", module: "extism:host/user", name: "shout", problem: .Missing
+        }
+        assert report.issues[1].problem == ImportProblem.WrongSignature {
+            expected, provided: FunctionSignature { params: [.I64], results: [.I64] }
+        }
+        let functions: Vec<HostFn> = [HostFn.block("shout"), HostFn {
+            module: "prices", name: "quote", params: [.I32, .F64], result: .Some(.F32), more_results: [.I64]
+        }]
+        assert code.check_compatibility(functions)?.issues.is_empty()
+        let p = code.instantiate(move functions)?
+        defer Plugin.close(move p)
+        assert p.imported_functions()? == imports && p.last_call() == .None
+        let result: Result<str, CallError> = try p.call_text("run", "")
+        assert result is .Err(CallError.Trap { .. })
+        let stats = p.last_call()
+        assert p.imported_functions()? == imports && p.last_call() == stats
+    }
+}
+
+test "inspection checks WASI declarations without opening host paths" {
+    provide { Live } {
+        let guest = r#"(module (import "wasi_snapshot_preview1" "proc_exit" (func (param i32))))"#
+        let off = CompiledPlugin.new(Manifest.new(std.bytes.of_str(guest)))?
+        defer CompiledPlugin.close(move off)
+        let report = off.check_compatibility([])?
+        assert report.issues.len() == 1 && report.issues[0].problem == .WasiDisabled
+        let on = CompiledPlugin.new(Manifest.new(std.bytes.of_str(guest)).with_wasi()
+            .with_allowed_path("missing-directory-for-inspection", "/guest"))?
+        defer CompiledPlugin.close(move on)
+        assert on.check_compatibility([])?.issues.is_empty()
+    }
+}
+
+test "inspection checks linked functions and marks memory for a later check" {
+    provide { Live } {
+        let dep = r#"(module (import "app" "tick" (func))
+            (memory (export "memory") 1) (func (export "run") (result i32) i32.const 0))"#
+        let main = r#"(module (import "lib" "memory" (memory 1))
+            (import "lib" "run" (func (result f64))) (import "lib" "other" (func)))"#
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(main)).with_module("lib", std.bytes.of_str(dep)))?
+        defer CompiledPlugin.close(move code)
+        let imports = code.imported_functions()?
+        assert imports.len() == 3 && imports[0].source == "lib" && imports[1].source == "main"
+        let report = code.check_compatibility([])?
+        assert report.issues.len() == 4
+        assert report.issues[0].source == "lib" && report.issues[0].problem == .Missing
+        assert report.issues[1].problem == .Deferred
+        assert report.issues[2].problem is .WrongSignature { .. }
+        assert report.issues[3].problem == .Missing
+    }
+}
+
+test "inspection preserves repeated imports, references and vector types" {
+    provide { Live } {
+        let guest = r#"(module
+            (import "a" "read" (func (param v128 externref funcref)))
+            (import "a" "read" (func)))"#
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(guest)))?
+        defer CompiledPlugin.close(move code)
+        let imports = code.imported_functions()?
+        assert imports.len() == 2
+        assert imports[0].signature.params == [WasmType.V128, WasmType.ExternRef, WasmType.FuncRef]
+        assert imports[1].signature.params.is_empty()
+        let invalid: Result<CompatibilityReport, LoadError> = try code.check_compatibility([HostFn.block("f"), HostFn.block("f")])
+        assert invalid is .Err(LoadError.Invalid { .. })
+        assert code.check_compatibility([])?.issues.len() == 2
+    }
+}
+
+test "inspection handles empty modules and a linked export of the wrong kind" {
+    provide { Live } {
+        let empty = CompiledPlugin.new(Manifest.new(std.bytes.of_str("(module)")))?
+        defer CompiledPlugin.close(move empty)
+        assert empty.imported_functions()?.is_empty()
+        assert empty.check_compatibility([])?.issues.is_empty()
+        let main = r#"(module (import "lib" "value" (global i32)))"#
+        let dep = r#"(module (memory (export "value") 1))"#
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(main)).with_module("lib", std.bytes.of_str(dep)))?
+        defer CompiledPlugin.close(move code)
+        assert code.imported_functions()?.is_empty()
+        assert code.check_compatibility([])?.issues[0].problem == .Missing
+        let p = code.instantiate([]) catch {
+            LoadError.Invalid { .. } => return
+            _ => ?
+        }
+        p.close()
+        assert false
+    }
+}
+
+test "inspection resolves a linked function and reports an incorrect kernel signature" {
+    provide { Live } {
+        let main = r#"(module (import "lib" "read" (func (result i32)))
+            (import "extism:host/env" "input_length" (func (result i32))))"#
+        let dep = r#"(module (func (export "read") (result i32) i32.const 1))"#
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(main)).with_module("lib", std.bytes.of_str(dep)))?
+        defer CompiledPlugin.close(move code)
+        let report = code.check_compatibility([])?
+        assert report.issues.len() == 1 && report.issues[0].name == "input_length"
+        assert report.issues[0].problem == ImportProblem.WrongSignature {
+            expected: FunctionSignature { params: [], results: [.I32] }
+            provided: FunctionSignature { params: [], results: [.I64] }
+        }
+    }
+}
