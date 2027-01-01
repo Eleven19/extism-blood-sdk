@@ -4,6 +4,13 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A fixed-size plug-in pool. Each request gets an idle plug-in or a `PoolError.Busy` error. The pool resets
+  the guest when the request ends, even after a failed call.
+- `Plugin.last_call()` reports the plug-in ID, elapsed time, fuel use and size of the main memory export.
+- A benchmark for opening a plug-in, reusing compiled code, using a pool and keeping one guest open.
+
 ## [0.3.0] - 2026-12-31
 
 This release is for Blood 0.0.28 on Linux x86-64, macOS arm64 and Windows x86-64.

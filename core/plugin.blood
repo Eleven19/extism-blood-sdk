@@ -144,6 +144,30 @@ pub fn Plugin.fuel_consumed(p: Plugin) -> Option<u64> needs { Wasmtime } {
     if p.state.metered { .Some(Wasmtime.consumed(p.raw)) } else { .None }
 }
 
+/// Measurements from one call, including a call that failed.
+@derive(Copy, Eq, Show)
+pub struct CallStats {
+    /// The process-local ID of the open plug-in.
+    pub plugin_id: u64
+    /// Elapsed nanoseconds from entry into the runtime until its final response, including host functions.
+    pub elapsed_ns: u64
+    /// Call fuel, excluding initialization. Absent when metering is off.
+    pub fuel_consumed: Option<u64>
+    /// Current size in bytes of the main module's memory export named `memory`, if present.
+    pub memory_bytes: Option<u64>
+}
+
+/// Returns no value before the first call or after [[Plugin.reset]]. Read this inside [[PoolToken.try_with]].
+pub fn Plugin.last_call(p: Plugin) -> Option<CallStats> needs { Wasmtime } {
+    let elapsed_ns: u64 = 0
+    let bytes: u64 = 0
+    if !Wasmtime.stats(p.raw, mut elapsed_ns, mut bytes) { return .None }
+    .Some(CallStats {
+        plugin_id: p.id(), elapsed_ns, fuel_consumed: p.fuel_consumed()
+        memory_bytes: if bytes == std.u64.MAX { .None } else { .Some(bytes) }
+    })
+}
+
 /// A handle that can stop a call from another task. Close it even if the plug-in has closed.
 pub linear struct CancelHandle {
     priv raw: RawCancel

@@ -1,5 +1,39 @@
 namespace extism
 
+test "last call records time, fuel and memory until reset" {
+    provide { Live, std.Log.Null } {
+        let p = Plugin.open(edge().with_fuel(500_000), [])?
+        defer Plugin.close(move p)
+        assert p.last_call() == .None
+        assert p.call_text("echo", "test")? == "test"
+        let .Some(first) = p.last_call() else { assert false; return }
+        assert first.plugin_id == p.id() && first.elapsed_ns > 0
+        assert first.fuel_consumed == p.fuel_consumed() && (first.fuel_consumed ?? 0) > 0
+        assert first.memory_bytes == .Some(65_536)
+        assert p.last_call() == .Some(first)
+        let _ = p.call("grow", [])?
+        assert p.last_call() is .Some(CallStats { memory_bytes: .Some(6_619_136), .. })
+        let failed: Result<str, CallError> = try p.call_text("spin", "")
+        assert failed == Result.Err(CallError.OutOfFuel)
+        assert p.last_call() is .Some(CallStats { fuel_consumed: .Some(500_000), .. })
+        p.reset()
+        assert p.last_call() == .None
+    }
+}
+
+test "last call distinguishes zero pages, missing memory and disabled fuel" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(r#"(module (memory (export "memory") 0) (func (export "run")))"#)?
+        defer Plugin.close(move p)
+        let _ = p.call("run", [])?
+        assert p.last_call() is .Some(CallStats { memory_bytes: .Some(0), fuel_consumed: .None, .. })
+        let other = open_text(r#"(module (func (export "memory")))"#)?
+        defer Plugin.close(move other)
+        let _ = other.call("memory", [])?
+        assert other.last_call() is .Some(CallStats { memory_bytes: .None, .. })
+    }
+}
+
 test "fuel resets after each call and exhaustion" {
     provide { Live, std.Log.Null } {
         let p = Plugin.open(edge().with_timeout_ms(3000).with_fuel(50_000), [])?
