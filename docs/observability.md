@@ -1,7 +1,7 @@
 # Monitor plug-in calls
 
 How many calls failed? Was the guest out of fuel, or did the host stop it?
-Use the development version of the SDK to get these answers without saving the data in each call.
+Use SDK version 0.8.0 or later to get these answers without saving the data in each call.
 You can keep the measurements in your program or send them to your own monitoring system.
 
 ## Try three calls

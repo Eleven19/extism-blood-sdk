@@ -4,6 +4,11 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
+This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
+If you use both packages, update `extism` and `extism.http` together.
+
 ### Added
 
 - Use `PoolToken.wait_with` to wait for an idle plug-in with a time limit. Cancelling the task scope stops the wait.

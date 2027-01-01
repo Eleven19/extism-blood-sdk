@@ -102,7 +102,7 @@ Changes to files and external services remain. Keep cancellation handles inside 
 
 ## Wait for a worker
 
-The development version adds `wait_with` and `stats`. Use `wait_with` when you can wait
+SDK version 0.8.0 adds `wait_with` and `stats`. Use `wait_with` when you can wait
 for a busy worker. Set the maximum wait in milliseconds. Zero allows only an immediate start.
 Use `try_with` if you already handle `PoolError.Busy`.
 
