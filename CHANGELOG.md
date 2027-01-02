@@ -4,6 +4,15 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Run `python3 benchmarks/run.py` to compare startup with empty and warm caches, concurrent pool requests
+  and the cost of monitoring. The report includes allocation counts for byte, text and JSON calls.
+
+### Changed
+
+- Borrow function names and text and JSON input bytes during a call. Reuse the output buffer for valid UTF-8 text.
+
 ## [0.9.0] - 2027-01-01
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.

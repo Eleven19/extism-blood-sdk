@@ -10,6 +10,19 @@ test "gives input and output" {
     }
 }
 
+test "text and JSON results keep their own storage across calls" {
+    provide { Live, std.Log.Null } {
+        let p = open_text(EDGE)?
+        defer Plugin.close(move p)
+        let input = "a\x00é船".repeat(12000)
+        let text = p.call_text("echo", input)?
+        let json = p.call_json<str, str>("echo", input)?
+        assert p.call_text("echo", "")? == ""
+        assert p.call_text("echo", "b".repeat(90000))? == "b".repeat(90000)
+        assert text == input && json == input
+    }
+}
+
 test "gives a large input and output" {
     provide { Live, std.Log.Null } {
         let p = open_text(EDGE)?
