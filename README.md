@@ -20,7 +20,7 @@ You need Blood 0.0.30, and `clang` from LLVM 22. The SDK works on Linux x86-64, 
 ```sh
 blood new hello
 cd hello
-blood pkg add github:Eleven19/extism-blood-sdk@v0.12.0 --path core --name extism --caps Fs --allow-ffi
+blood pkg add github:Eleven19/extism-blood-sdk@v0.13.0 --path core --name extism --caps Fs --allow-ffi
 curl -LO https://github.com/extism/plugins/releases/download/v1.1.1/count_vowels.wasm
 ```
 
@@ -64,7 +64,7 @@ A plug-in cannot send requests until you do three things:
 1. Add the second package. The command stops, and prints `Grant` lines. Copy them into `package.blood`, and run the command again:
 
    ```sh
-   blood pkg add github:Eleven19/extism-blood-sdk@v0.12.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
+   blood pkg add github:Eleven19/extism-blood-sdk@v0.13.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
    ```
 
 2. Write `extism.http.Live` in place of `extism.Live`.
@@ -85,7 +85,7 @@ open <http://localhost:8080>.
 
 ## What it supports
 
-| Extism feature | Version 0.12.0 |
+| Extism feature | Version 0.13.0 |
 | --- | --- |
 | Calls with bytes, text and JSON | Yes |
 | Manifest in Extism's JSON form | Yes, with files, base64 data and optional downloads |

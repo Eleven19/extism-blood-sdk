@@ -4,6 +4,22 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-02
+
+This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
+If you use both packages, update `extism` and `extism.http` together.
+
+### Added
+
+- Optional `extism.extensions` package (`extensions/host`) with directory discovery (`discover_dir`) supporting
+  JSON (`.config.json`), TOML (`.config.toml`) and YAML (`.config.yaml` / `.config.yml`) sidecars, contract
+  version negotiation (`ContractRange`), `SemVer` dependency checks, topological registration (`Registry`),
+  typed JSON calls (`SlotToken.call_json`), and safe concurrent live replacement (`ExtensionSlot` /
+  `Registry.replace`) that drains active calls while routing new calls to the replacement.
+- Morphir-inspired CLI example (`examples/ext_host`) with `list`, `run` and `replace` subcommands, plus
+  `examples/ext_host/check.py` in CI.
+- Extension host guide in `docs/extension-host.md` and on the documentation site at `/extension-host/`.
+
 ## [0.12.0] - 2027-01-02
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.

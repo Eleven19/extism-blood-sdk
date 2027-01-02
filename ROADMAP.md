@@ -53,12 +53,15 @@ These are targets. Test results and feedback from host applications can change t
 
 ## v0.13.0 — Build an extension host
 
-Build a command-line example that finds and registers plug-ins, checks versions and dependencies,
-and calls typed JSON functions. Keep these helpers optional.
-Show how to replace a plug-in while active calls finish. If the replacement fails validation,
-the host must keep the working version.
+[v0.13.0](https://github.com/Eleven19/extism-blood-sdk/releases/tag/v0.13.0) is available.
 
-[Track v0.13.0](https://github.com/Eleven19/extism-blood-sdk/milestone/5)
+- Added the optional `extism.extensions` package (`extensions/host`) for directory discovery with JSON, TOML and
+  YAML sidecars, contract version negotiation, SemVer dependency resolution, typed JSON calls and safe concurrent
+  replacement with in-flight draining.
+- Added the Morphir-inspired `ext_host` CLI example (`examples/ext_host`) and the
+  [extension host guide](https://eleven19.github.io/extism-blood-sdk/extension-host/).
+
+[Completed work for v0.13.0](https://github.com/Eleven19/extism-blood-sdk/milestone/5)
 
 ## v1.0.0 — Define a stable public API
 
