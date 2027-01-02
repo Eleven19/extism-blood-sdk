@@ -1,0 +1,163 @@
+/// Contract descriptors, semantic versions, dependency specs and typed errors for extension hosts.
+namespace extism.extensions
+
+/// Why discovering, validating, registering, replacing or calling an extension failed.
+@derive(Eq, Show)
+pub enum ExtensionError {
+    Io { message: str }
+    Load { message: str }
+    IncompatibleImports { summary: str }
+    MissingExport { name: str }
+    BadDescriptor { message: str }
+    InvalidVersion { version: str }
+    UnsupportedContract { offered: u32, min_supported: u32, max_supported: u32 }
+    DuplicateId { id: str }
+    IdMismatch { expected: str, actual: str }
+    MissingDependency { plugin_id: str, dependency: str }
+    IncompatibleDependency { plugin_id: str, dependency: str, required: str, actual: str }
+    CyclicDependency { cycle: str }
+    DependentWouldBreak { plugin_id: str, dependent: str, required: str, proposed: str }
+    NotFound { id: str }
+    Call { message: str }
+}
+
+/// A parsed MAJOR.MINOR.PATCH version.
+@derive(Copy, Eq, Show)
+pub struct SemVer {
+    pub major: u32
+    pub minor: u32
+    pub patch: u32
+}
+
+/// Parse a `MAJOR.MINOR.PATCH` version string.
+pub fn SemVer.parse(text: str) -> SemVer fails { ExtensionError } {
+    let parts = text.split(".")
+    if parts.len() != 3 { fail ExtensionError.InvalidVersion { version: text.clone() } }
+    let major = parse_u32_part(parts[0], text)?
+    let minor = parse_u32_part(parts[1], text)?
+    let patch = parse_u32_part(parts[2], text)?
+    SemVer { major, minor, patch }
+}
+
+priv fn parse_u32_part(part: str, full: str) -> u32 fails { ExtensionError } {
+    if part.is_empty() { fail ExtensionError.InvalidVersion { version: full.clone() } }
+    let value: u64 = 0
+    for b in std.bytes.of_str(part) {
+        if b < 48 || b > 57 { fail ExtensionError.InvalidVersion { version: full.clone() } }
+        value = value * 10 + (b - 48).to_u64()
+        if value > 4_294_967_295 { fail ExtensionError.InvalidVersion { version: full.clone() } }
+    }
+    value.to_u32()
+}
+
+/// Format as `MAJOR.MINOR.PATCH`.
+pub fn SemVer.format(v: SemVer) -> str { "${v.major}.${v.minor}.${v.patch}" }
+
+/// True when `actual` shares the same major version as `minimum` and is at least `minimum`.
+pub fn SemVer.satisfies(actual: SemVer, minimum: SemVer) -> bool {
+    if actual.major != minimum.major { return false }
+    if actual.minor != minimum.minor { return actual.minor > minimum.minor }
+    actual.patch >= minimum.patch
+}
+
+/// The inclusive range of contract versions a host supports.
+@derive(Copy, Eq, Show)
+pub struct ContractRange {
+    pub min_version: u32
+    pub max_version: u32
+}
+
+/// Negotiate the contract version offered by a plug-in.
+pub fn ContractRange.negotiate(range: ContractRange, offered: u32) -> u32 fails { ExtensionError } {
+    if offered < range.min_version || offered > range.max_version {
+        fail ExtensionError.UnsupportedContract {
+            offered, min_supported: range.min_version, max_supported: range.max_version
+        }
+    }
+    offered
+}
+
+/// A dependency declared by a plug-in descriptor.
+@derive(Eq, Show, std.Json)
+pub struct DependencySpec {
+    pub id: str
+    pub min_version: str
+}
+
+/// JSON metadata returned by a plug-in's `describe` export.
+@derive(Eq, Show, std.Json)
+pub struct PluginDescriptor {
+    pub id: str
+    pub version: str
+    pub contract_version: u32
+    pub kind: str
+    pub entry: str
+    pub description: str
+    pub depends_on: Vec<DependencySpec>
+}
+
+/// Parsed dependency with a validated minimum semantic version.
+@derive(Eq, Show)
+pub struct ParsedDependency {
+    pub id: str
+    pub min_version: SemVer
+}
+
+/// A validated descriptor ready for registration or replacement checks.
+@derive(Eq, Show)
+pub struct ValidatedDescriptor {
+    pub descriptor: PluginDescriptor
+    pub semver: SemVer
+    pub negotiated_contract: u32
+    pub dependencies: Vec<ParsedDependency>
+}
+
+/// Validate a raw descriptor against the host's supported contract range.
+pub fn validate_descriptor(desc: PluginDescriptor, contract: ContractRange) -> ValidatedDescriptor
+    fails { ExtensionError }
+{
+    if desc.id.is_empty() {
+        fail ExtensionError.BadDescriptor { message: "extension id must not be empty" }
+    }
+    if desc.entry.is_empty() {
+        fail ExtensionError.BadDescriptor { message: "extension entry function must not be empty" }
+    }
+    let semver = SemVer.parse(desc.version)?
+    let negotiated_contract = contract.negotiate(desc.contract_version)?
+    let dependencies: Vec<ParsedDependency> = []
+    for dep in desc.depends_on {
+        if dep.id.is_empty() {
+            fail ExtensionError.BadDescriptor { message: "dependency id must not be empty" }
+        }
+        if dep.id == desc.id {
+            fail ExtensionError.CyclicDependency { cycle: desc.id.clone() }
+        }
+        dependencies.push(ParsedDependency { id: dep.id.clone(), min_version: SemVer.parse(dep.min_version)? })
+    }
+    ValidatedDescriptor { descriptor: desc.clone(), semver, negotiated_contract, dependencies }
+}
+
+/// Join a slice of strings with `sep`.
+pub fn join_str(parts: [str], sep: str) -> str {
+    let out = ""
+    for i in 0..parts.len() {
+        if i > 0 { out.push(sep) }
+        out.push(parts[i])
+    }
+    out
+}
+
+/// Format import compatibility issues into one human-readable summary.
+pub fn format_import_issues(report: extism.CompatibilityReport) -> str {
+    let parts: Vec<str> = []
+    for issue in report.issues {
+        let why = match issue.problem {
+            .Missing => "missing"
+            .WasiDisabled => "requires WASI"
+            .WrongSignature { .. } => "wrong signature"
+            .Deferred => "deferred check"
+        }
+        parts.push("${issue.source} -> ${issue.module}.${issue.name} ($why)")
+    }
+    join_str(parts, "; ")
+}

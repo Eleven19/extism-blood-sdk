@@ -1,0 +1,382 @@
+/// A live extension slot that serves concurrent typed JSON calls and drains active calls during replacement.
+namespace extism.extensions
+
+/// Status snapshot of a registered extension slot.
+@derive(Eq, Show)
+pub struct SlotInfo {
+    pub descriptor: PluginDescriptor
+    pub generation: u64
+    pub negotiated_contract: u32
+    pub pool_size: u64
+    pub active_calls: u64
+    pub total_calls: u64
+    pub replacements: u64
+}
+
+priv linear struct ActiveWorker {
+    priv generation: u64
+    priv plugin: extism.Plugin
+}
+
+priv struct SlotState {
+    priv validated: ValidatedDescriptor
+    priv generation: u64
+    priv pool_size: u64
+    priv active_calls: u64
+    priv total_calls: u64
+    priv replacements: u64
+    priv old_remaining: u64
+}
+
+/// Owns a pool of validated plug-in instances and supports safe live replacement.
+///
+/// Replacement compiles and validates the candidate before touching active workers.
+/// If validation fails, the old plug-in remains active. If validation succeeds, new
+/// calls use the replacement immediately while active calls on the old version finish
+/// and release their instances cleanly.
+pub linear struct ExtensionSlot {
+    priv workers: std.sync.Channel<ActiveWorker>
+    priv drained: std.sync.Channel<u64>
+    priv state: std.sync.Mutex<SlotState>
+    priv replace_gate: std.sync.Channel<u64>
+}
+
+/// A copyable handle to an [[ExtensionSlot]] that scoped tasks can share.
+@derive(Copy)
+pub struct SlotToken {
+    priv workers: view std.sync.Channel<ActiveWorker>
+    priv drained: view std.sync.Channel<u64>
+    priv state: view std.sync.Mutex<SlotState>
+    priv replace_gate: view std.sync.Channel<u64>
+}
+
+/// Compile, check imports/exports, probe `describe` and instantiate `pool_size` workers.
+priv fn build_candidate(
+    move manifest: extism.Manifest,
+    host_fns: [extism.HostFn],
+    contract: ContractRange,
+    pool_size: u64,
+    expected_id: Option<str>
+) -> (ValidatedDescriptor, Vec<extism.Plugin>)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    if pool_size == 0 {
+        fail ExtensionError.Load { message: "pool_size must be at least 1" }
+    }
+    let code = extism.CompiledPlugin.new(move manifest) catch {
+        e => fail ExtensionError.Load { message: "$e" }
+    }
+    defer extism.CompiledPlugin.close(move code)
+
+    let compat = code.check_compatibility(host_fns) catch {
+        e => fail ExtensionError.Load { message: "$e" }
+    }
+    if !compat.issues.is_empty() {
+        fail ExtensionError.IncompatibleImports { summary: format_import_issues(compat) }
+    }
+
+    let exports = code.exported_functions()
+    if !exports.any({ f => f.name == "describe" && f.callable }) {
+        fail ExtensionError.MissingExport { name: "describe" }
+    }
+
+    let plugins: Vec<extism.Plugin> = Vec.new_linear<extism.Plugin>()
+    errdefer Vec.drain_with(move plugins) { move p => extism.Plugin.close(move p) }
+
+    let first = code.instantiate(host_fns.to_vec()) catch {
+        e => fail ExtensionError.Load { message: "$e" }
+    }
+    let desc_res: Result<PluginDescriptor, extism.CallError> = try first.call_json<str, PluginDescriptor>("describe", "")
+    let raw_desc = match desc_res {
+        .Ok(d) => d
+        .Err(e) => {
+            extism.Plugin.close(move first)
+            fail ExtensionError.BadDescriptor { message: "$e" }
+        }
+    }
+    first.reset()
+    first.restore_config()
+    plugins.push_linear(move first)
+
+    let validated = validate_descriptor(raw_desc, contract)?
+    if expected_id is .Some(want) && validated.descriptor.id != want {
+        fail ExtensionError.IdMismatch { expected: want.clone(), actual: validated.descriptor.id.clone() }
+    }
+    let entry = validated.descriptor.entry.clone()
+    if !exports.any({ f => f.name == entry && f.callable }) {
+        fail ExtensionError.MissingExport { name: entry }
+    }
+
+    for _ in 1..pool_size {
+        let p = code.instantiate(host_fns.to_vec()) catch {
+            e => fail ExtensionError.Load { message: "$e" }
+        }
+        plugins.push_linear(move p)
+    }
+    (validated, move plugins)
+}
+
+/// Probe a manifest's validated descriptor without keeping live instances open.
+pub fn probe_manifest(
+    move manifest: extism.Manifest,
+    host_fns: [extism.HostFn],
+    contract: ContractRange
+) -> ValidatedDescriptor
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let (validated, plugins) = build_candidate(move manifest, host_fns, contract, 1, .None)?
+    Vec.drain_with(move plugins) { move p => extism.Plugin.close(move p) }
+    validated
+}
+
+/// Open a new validated extension slot.
+pub fn ExtensionSlot.open(
+    move manifest: extism.Manifest,
+    host_fns: [extism.HostFn],
+    contract: ContractRange,
+    pool_size: u64
+) -> ExtensionSlot
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let (validated, plugins) = build_candidate(move manifest, host_fns, contract, pool_size, .None)?
+    let workers = std.sync.Channel.new<ActiveWorker>(pool_size * 2)
+    Vec.drain_with(move plugins) { move plugin =>
+        match workers.try_send(ActiveWorker { generation: 1, plugin: move plugin }) {
+            .Ok(_) => ()
+            .Err(.Full { item }) => { close_worker(move item); assert false }
+            .Err(.Closed { item }) => { close_worker(move item); assert false }
+        }
+    }
+    let replace_gate = std.sync.Channel.new<u64>(1)
+    let _ = replace_gate.try_send(1)
+    ExtensionSlot {
+        workers: move workers
+        drained: std.sync.Channel.new<u64>(1)
+        state: std.sync.Mutex.new(SlotState {
+            validated, generation: 1, pool_size, active_calls: 0
+            total_calls: 0, replacements: 0, old_remaining: 0
+        })
+        replace_gate: move replace_gate
+    }
+}
+
+/// Lend concurrent access to this slot for scoped tasks.
+pub fn ExtensionSlot.token(slot: ExtensionSlot) -> SlotToken {
+    SlotToken {
+        workers: slot.workers, drained: slot.drained
+        state: slot.state, replace_gate: slot.replace_gate
+    }
+}
+
+/// Return current status and counters for this slot.
+pub fn ExtensionSlot.info(slot: ExtensionSlot) -> SlotInfo { slot.token().info() }
+
+/// Return current status and counters from a shared token.
+pub fn SlotToken.info(slot: SlotToken) -> SlotInfo {
+    std.sync.Mutex.with(slot.state, { mut st => snapshot(st) })
+}
+
+/// Return the parsed validated descriptor currently active in this slot.
+pub fn SlotToken.validated(slot: SlotToken) -> ValidatedDescriptor {
+    std.sync.Mutex.with(slot.state, { mut st => st.validated.clone() })
+}
+
+priv fn snapshot(st: SlotState) -> SlotInfo {
+    SlotInfo {
+        descriptor: st.validated.descriptor.clone()
+        generation: st.generation
+        negotiated_contract: st.validated.negotiated_contract
+        pool_size: st.pool_size
+        active_calls: st.active_calls
+        total_calls: st.total_calls
+        replacements: st.replacements
+    }
+}
+
+priv fn close_worker(move worker: ActiveWorker) needs { extism.Wasmtime } {
+    let ActiveWorker { plugin, .. } = move worker
+    extism.Plugin.close(move plugin)
+}
+
+priv fn SlotToken.retire_old(slot: SlotToken, move worker: ActiveWorker) needs { extism.Wasmtime } {
+    close_worker(move worker)
+    let notify = std.sync.Mutex.with(slot.state, { mut st =>
+        st.old_remaining -= 1
+        st.old_remaining == 0
+    })
+    if notify {
+        let _ = slot.drained.try_send(1)
+    }
+}
+
+priv fn SlotToken.acquire(slot: SlotToken) -> (ActiveWorker, str) needs { extism.Wasmtime } fails { ExtensionError } {
+    while true {
+        let worker = slot.workers.recv() catch {
+            std.sync.ChannelClosed { .. } => fail ExtensionError.Call { message: "extension slot closed" }
+        }
+        let wgen = worker.generation
+        let entry: Option<str> = std.sync.Mutex.with(slot.state, { mut st =>
+            if wgen == st.generation {
+                st.active_calls += 1
+                st.total_calls += 1
+                .Some(st.validated.descriptor.entry.clone())
+            } else {
+                .None
+            }
+        })
+        match entry {
+            .Some(fn_name) => return (move worker, fn_name)
+            .None => slot.retire_old(move worker)
+        }
+    }
+    fail ExtensionError.Call { message: "unreachable" }
+}
+
+priv fn SlotToken.release(slot: SlotToken, move worker: ActiveWorker) needs { extism.Wasmtime } {
+    worker.plugin.reset()
+    worker.plugin.restore_config()
+    let wgen = worker.generation
+    let keep = std.sync.Mutex.with(slot.state, { mut st =>
+        st.active_calls -= 1
+        wgen == st.generation
+    })
+    if keep {
+        match slot.workers.try_send(move worker) {
+            .Ok(_) => ()
+            .Err(.Full { item }) => { close_worker(move item); assert false }
+            .Err(.Closed { item }) => { close_worker(move item) }
+        }
+    } else {
+        slot.retire_old(move worker)
+    }
+}
+
+/// Call the extension's default `entry` function with a typed JSON request and response.
+pub fn SlotToken.call_json<I: std.Json, O: std.Json>(slot: SlotToken, input: I) -> O
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let (worker, entry) = slot.acquire()?
+    defer slot.release(move worker)
+    worker.plugin.call_json<I, O>(entry, input) catch {
+        e => fail ExtensionError.Call { message: "$e" }
+    }
+}
+
+/// Call a specific exported function with a typed JSON request and response.
+pub fn SlotToken.call_json_fn<I: std.Json, O: std.Json>(slot: SlotToken, function: str, input: I) -> O
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let (worker, _entry) = slot.acquire()?
+    defer slot.release(move worker)
+    worker.plugin.call_json<I, O>(function, input) catch {
+        e => fail ExtensionError.Call { message: "$e" }
+    }
+}
+
+/// Call the extension's `entry` function with typed JSON and a host callback closure.
+pub fn SlotToken.call_json_with<I: std.Json, O: std.Json, R: extism.Reply + std.Storable>(
+    slot: SlotToken,
+    input: I,
+    host: (extism.HostCall) -> R
+) -> O
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let (worker, entry) = slot.acquire()?
+    defer slot.release(move worker)
+    let raw = worker.plugin.call_with<R>(entry, std.bytes.of_str(std.json.encode(input)), host) catch {
+        e => fail ExtensionError.Call { message: "$e" }
+    }
+    std.json.decode_bytes<O>(raw) catch {
+        bad => fail ExtensionError.Call { message: "bad JSON output: $bad" }
+    }
+}
+
+/// Validate a replacement plug-in and swap it in while active calls on the old version finish.
+///
+/// If validation fails, the existing plug-in stays active and unchanged.
+pub fn SlotToken.replace(
+    slot: SlotToken,
+    move manifest: extism.Manifest,
+    host_fns: [extism.HostFn],
+    contract: ContractRange
+) -> SlotInfo
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let expected = std.sync.Mutex.with(slot.state, { mut st => (st.validated.descriptor.id.clone(), st.pool_size) })
+    let (validated, candidate_plugins) = build_candidate(move manifest, host_fns, contract, expected.1, .Some(expected.0))?
+    slot.commit_replacement(validated, move candidate_plugins)
+}
+
+/// Commit an already-validated replacement and drain all workers from the previous generation.
+pub fn SlotToken.commit_replacement(
+    slot: SlotToken,
+    validated: ValidatedDescriptor,
+    move candidate_plugins: Vec<extism.Plugin>
+) -> SlotInfo
+    needs { extism.Wasmtime }
+{
+    let _ = slot.replace_gate.recv() catch {
+        std.sync.ChannelClosed { .. } => {
+            Vec.drain_with(move candidate_plugins) { move p => extism.Plugin.close(move p) }
+            return slot.info()
+        }
+    }
+    defer { let _ = slot.replace_gate.try_send(1) }
+
+    let (next_gen, need_wait, info) = std.sync.Mutex.with(slot.state, { mut st =>
+        st.generation += 1
+        let gen = st.generation
+        st.validated = validated.clone()
+        st.replacements += 1
+        st.old_remaining = st.pool_size
+
+        // Drain any currently idle workers from the previous generation and close them.
+        while true {
+            match slot.workers.try_recv() {
+                .Ok(w) => {
+                    close_worker(move w)
+                    st.old_remaining -= 1
+                }
+                .Err(_) => break
+            }
+        }
+        (gen, st.old_remaining > 0, snapshot(st))
+    })
+
+    // Enqueue all workers for the new generation so new calls switch over immediately.
+    Vec.drain_with(move candidate_plugins) { move p =>
+        match slot.workers.try_send(ActiveWorker { generation: next_gen, plugin: move p }) {
+            .Ok(_) => ()
+            .Err(.Full { item }) => { close_worker(move item); assert false }
+            .Err(.Closed { item }) => { close_worker(move item); assert false }
+        }
+    }
+
+    // Wait until every active call on the old generation completes and closes its worker.
+    if need_wait {
+        let _ = slot.drained.recv() catch { std.sync.ChannelClosed { .. } => 0u64 }
+    }
+    info
+}
+
+/// Validate a replacement candidate without committing it yet.
+pub fn SlotToken.prepare_replacement(
+    slot: SlotToken,
+    move manifest: extism.Manifest,
+    host_fns: [extism.HostFn],
+    contract: ContractRange
+) -> (ValidatedDescriptor, Vec<extism.Plugin>)
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let expected = std.sync.Mutex.with(slot.state, { mut st => (st.validated.descriptor.id.clone(), st.pool_size) })
+    build_candidate(move manifest, host_fns, contract, expected.1, .Some(expected.0))?
+}
+
+/// Close all workers and release slot channels. Call after all scoped tasks finish.
+pub fn ExtensionSlot.close(move slot: ExtensionSlot) needs { extism.Wasmtime } {
+    let ExtensionSlot { workers, drained, state, replace_gate } = move slot
+    std.sync.Channel.close_drain(move workers) { move w => close_worker(move w) }
+    std.sync.Channel.release(move drained)
+    let _ = std.sync.Mutex.into_inner(move state)
+    std.sync.Channel.release(move replace_gate)
+}

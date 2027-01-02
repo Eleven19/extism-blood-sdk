@@ -59,6 +59,7 @@ pub fn sections() -> Vec<Section> {
             Page { slug: "failures", title: "When a plug-in fails", summary: "Undo the work of more than one plug-in." }
             Page { slug: "trust", title: "Trust", summary: "Say what each plug-in sees, and what it can do." }
             Page { slug: "versions", title: "Change the contract", summary: "Change the types without a surprise for old plug-ins." }
+            Page { slug: "extension-host", title: "Build an extension host", summary: "Discover, validate, call and safely replace plug-ins while active calls finish." }
             Page { slug: "components", title: "Extism and the Component Model", summary: "Compare the two, and select one." }
         ] }
         Section { title: "Look it up", pages: [

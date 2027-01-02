@@ -179,6 +179,8 @@ jobs:
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/scripts/tsan.supp
       - name: Run the WASI guide
         run: python3 examples/wasi/check.py
+      - name: Run the extension host CLI example
+        run: python3 examples/ext_host/check.py
       - name: Check concurrent use of a cache directory
         run: python3 scripts/check_cache.py
       - name: Check the plug-in inspection guide
