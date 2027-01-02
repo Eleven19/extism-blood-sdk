@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 306">
+<!-- Shadows -->
+<rect class="p-shadow" x="10" y="24" width="166" height="244" rx="14"/>
+<rect class="p-shadow" x="376" y="16" width="216" height="114" rx="14"/>
+<rect class="p-shadow" x="376" y="152" width="216" height="114" rx="14"/>
+
+<!-- Host room with validation shield -->
+<rect class="p-room-host" x="6" y="20" width="166" height="244" rx="14"/>
+<path class="p-shine-soft" d="M20 22H158Q170 22 170 34V40H8V34Q8 22 20 22Z"/>
+<use href="#cast-host" x="24" y="48" width="94" height="120"/>
+<use href="#cast-shield" x="116" y="106" width="42" height="48"/>
+<text class="p-mid" x="89" y="198">The host</text>
+<rect class="p-pill-answer" x="24" y="214" width="130" height="32" rx="10"/>
+<text class="p-mid p-code p-answer" x="89" y="236">gen 1 active</text>
+
+<!-- Top right: Active slot stays open and serves IR calls -->
+<rect class="p-room-plug" x="372" y="12" width="216" height="114" rx="14"/>
+<rect class="p-wall-fill" x="367" y="12" width="10" height="36" rx="2"/>
+<rect class="p-wall-fill" x="367" y="90" width="10" height="36" rx="2"/>
+<use href="#cast-plugin" x="386" y="26" width="58" height="74"/>
+<use href="#cast-gear" x="434" y="76" width="28" height="28"/>
+<text class="p-code" x="466" y="48">codegen</text>
+<rect class="p-pill-answer" x="466" y="60" width="108" height="30" rx="8"/>
+<text class="p-mid p-code p-answer" x="520" y="81">v1.0.0</text>
+<text class="p-quiet" x="466" y="110">stays live</text>
+
+<!-- Active IR call arrow -->
+<use href="#cast-blueprint" x="246" y="18" width="44" height="38"/>
+<path class="p-line-answer" d="M174 68H380" marker-end="url(#cast-to-plugin)"/>
+<text class="p-mid p-code p-answer" x="272" y="90">active IR call</text>
+
+<!-- Bottom right: Bad replacement blocked at solid wall -->
+<rect class="p-room-plug" x="372" y="148" width="216" height="114" rx="14"/>
+<rect class="p-wall-fill" x="367" y="148" width="10" height="114" rx="2"/>
+<use href="#cast-plugin-sorry" x="386" y="164" width="58" height="74"/>
+<text class="p-code" x="466" y="188">candidate</text>
+<rect class="p-pill-ask" x="466" y="200" width="108" height="30" rx="8"/>
+<text class="p-mid p-code p-ask" x="520" y="221">api: 99</text>
+<text class="p-ask" x="466" y="248">refused</text>
+
+<!-- Blocked replace arrow -->
+<path class="p-line-quiet p-dash" d="M174 204H318"/>
+<path class="p-line-ask" d="M312 194L332 214M332 194L312 214"/>
+<text class="p-mid p-code p-ask" x="244" y="190">replace fails</text>
+
+<text class="p-mid p-quiet" x="300" y="294">A failed replacement is closed immediately; gen 1 never stops.</text>
+</svg>

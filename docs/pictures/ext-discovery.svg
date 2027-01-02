@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 364">
+<!-- Shadows -->
+<rect class="p-shadow" x="10" y="16" width="184" height="310" rx="14"/>
+<rect class="p-shadow" x="224" y="64" width="136" height="214" rx="14"/>
+<rect class="p-shadow" x="392" y="16" width="200" height="310" rx="14"/>
+
+<!-- Left: Folder with files in alphabetical order + sidecars -->
+<rect class="p-room-plain" x="6" y="12" width="184" height="310" rx="14"/>
+<use href="#cast-folder" x="24" y="20" width="38" height="30"/>
+<text class="p-code" x="68" y="42">plugins/</text>
+
+<rect class="p-card" x="16" y="58" width="164" height="58" rx="10"/>
+<rect class="p-line-quiet" x="16" y="58" width="164" height="58" rx="10"/>
+<text class="p-mid p-code" x="98" y="82">codegen.wat</text>
+<text class="p-mid p-quiet" x="98" y="104">needs normalize</text>
+
+<rect class="p-card" x="16" y="128" width="164" height="58" rx="10"/>
+<rect class="p-line-quiet" x="16" y="128" width="164" height="58" rx="10"/>
+<text class="p-mid p-code" x="98" y="152">lint.wat</text>
+<text class="p-mid p-quiet" x="98" y="174">needs normalize</text>
+
+<rect class="p-card" x="16" y="198" width="164" height="58" rx="10"/>
+<rect class="p-line-quiet" x="16" y="198" width="164" height="58" rx="10"/>
+<text class="p-mid p-code" x="98" y="222">z_normalize.wat</text>
+<text class="p-mid p-quiet" x="98" y="244">no dependencies</text>
+
+<!-- Sidecar format pills -->
+<rect class="p-pill" x="16" y="272" width="50" height="28" rx="8"/>
+<text class="p-mid p-code p-quiet" x="41" y="291">JSON</text>
+<rect class="p-pill" x="73" y="272" width="50" height="28" rx="8"/>
+<text class="p-mid p-code p-quiet" x="98" y="291">TOML</text>
+<rect class="p-pill" x="130" y="272" width="50" height="28" rx="8"/>
+<text class="p-mid p-code p-quiet" x="155" y="291">YAML</text>
+
+<!-- Middle: Host sorting and probing -->
+<rect class="p-room-host" x="220" y="60" width="136" height="214" rx="14"/>
+<path class="p-shine-soft" d="M234 62H342Q354 62 354 74V80H222V74Q222 62 234 62Z"/>
+<use href="#cast-host" x="236" y="72" width="76" height="97"/>
+<use href="#cast-notebook" x="304" y="114" width="38" height="44"/>
+<text class="p-mid" x="288" y="196">Host</text>
+<text class="p-mid p-code p-answer" x="288" y="222">describe</text>
+<text class="p-mid p-quiet" x="288" y="248">sort deps</text>
+
+<!-- Arrows folder -> host -> registry -->
+<path class="p-line" d="M190 168H215" marker-end="url(#cast-plain)"/>
+<path class="p-line-answer" d="M356 168H384" marker-end="url(#cast-to-plugin)"/>
+
+<!-- Right: Registry in dependency order with fitting IR/codegen/lint props -->
+<rect class="p-room-plug" x="388" y="12" width="200" height="310" rx="14"/>
+<text class="p-mid" x="488" y="40">Registry order</text>
+
+<!-- 1. normalize first (IR blueprint) -->
+<rect class="p-card" x="400" y="54" width="176" height="72" rx="10"/>
+<use href="#cast-plugin" x="406" y="61" width="42" height="54"/>
+<text class="p-code" x="454" y="81">1 normalize</text>
+<text class="p-code p-answer" x="454" y="105">1.0.0</text>
+<use href="#cast-blueprint" x="536" y="88" width="32" height="28"/>
+
+<!-- Dependency branch down -->
+<path class="p-line-answer" d="M488 126V148" marker-end="url(#cast-to-plugin)"/>
+
+<!-- 2. codegen (gear) -->
+<rect class="p-card" x="400" y="152" width="176" height="70" rx="10"/>
+<use href="#cast-plugin" x="406" y="159" width="42" height="54"/>
+<text class="p-code" x="454" y="180">2 codegen</text>
+<text class="p-code p-quiet" x="454" y="204">1.0.0</text>
+<use href="#cast-gear" x="538" y="182" width="30" height="30"/>
+
+<!-- 3. lint (shield) -->
+<rect class="p-card" x="400" y="234" width="176" height="70" rx="10"/>
+<use href="#cast-plugin" x="406" y="241" width="42" height="54"/>
+<text class="p-code" x="454" y="262">3 lint</text>
+<text class="p-code p-quiet" x="454" y="286">1.0.0</text>
+<use href="#cast-shield" x="540" y="262" width="28" height="32"/>
+
+<text class="p-mid p-quiet" x="300" y="348">Plug-ins register in dependency order, not filename order.</text>
+</svg>
