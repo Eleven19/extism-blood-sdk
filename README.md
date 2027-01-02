@@ -116,6 +116,8 @@ open <http://localhost:8080>.
 
 ## Develop
 
+See [Host performance](docs/performance.md) for the native results and instructions to check a change.
+
 ```sh
 blood check && blood lint && blood test
 blood test --asan                            # Linux and macOS

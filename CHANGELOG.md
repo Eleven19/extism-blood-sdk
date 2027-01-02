@@ -8,6 +8,8 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Run `python3 benchmarks/run.py` to compare startup with empty and warm caches, concurrent pool requests
   and the cost of monitoring. The report includes allocation counts for byte, text and JSON calls.
+- Compare two reports with `python3 benchmarks/compare.py`. CI saves a native report for each platform
+  and warns when a measurement exceeds the baseline limit.
 
 ### Changed
 

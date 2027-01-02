@@ -1,0 +1,513 @@
+{
+  "conditions": {
+    "utc": "2027-01-02T02:47:56.855599+00:00",
+    "commit": "a54d493b5bc9dbd110873f026164a862869ed79a",
+    "modified": false,
+    "sdk": "0.9.0",
+    "wasmtime": "48.0.12",
+    "blood": "blood 0.0.30 (#76630ce8, store vintage #0a10e4f8)",
+    "os": "Darwin",
+    "os_version": "Darwin Kernel Version 25.6.0: Mon Oct 12 00:39:04 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_ARM64_VMAPPLE",
+    "machine": "arm64",
+    "target": "arm64",
+    "processor": "arm",
+    "logical_cpus": 3,
+    "runner": "macOS",
+    "runner_arch": "ARM64",
+    "workflow_run": "53237832923",
+    "workflow_attempt": "1",
+    "blood_cpu": "default",
+    "blood_threads": 4,
+    "build": "release",
+    "warmups": 5,
+    "batch_requests": 16,
+    "echo_bytes": 4
+  },
+  "runs": [
+    {
+      "timings": {
+        "open": {
+          "samples": 51,
+          "median_ns": 2289750,
+          "p95_ns": 3454083
+        },
+        "cold_open": {
+          "samples": 51,
+          "median_ns": 3370125,
+          "p95_ns": 4460791
+        },
+        "cached_open": {
+          "samples": 51,
+          "median_ns": 604125,
+          "p95_ns": 707583
+        },
+        "instantiate": {
+          "samples": 201,
+          "median_ns": 110333,
+          "p95_ns": 137209
+        },
+        "pool": {
+          "samples": 201,
+          "median_ns": 57625,
+          "p95_ns": 61958
+        },
+        "pool_wait": {
+          "samples": 201,
+          "median_ns": 57084,
+          "p95_ns": 61584
+        },
+        "batch_pool_1": {
+          "samples": 51,
+          "median_ns": 1087708,
+          "p95_ns": 1161875
+        },
+        "batch_pool_4": {
+          "samples": 51,
+          "median_ns": 691333,
+          "p95_ns": 801250
+        },
+        "warm_call": {
+          "samples": 1001,
+          "median_ns": 7958,
+          "p95_ns": 16458
+        },
+        "warm_metrics": {
+          "samples": 1001,
+          "median_ns": 10542,
+          "p95_ns": 18667
+        },
+        "warm_trace": {
+          "samples": 1001,
+          "median_ns": 7875,
+          "p95_ns": 15333
+        }
+      },
+      "allocations": {
+        "bytes_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "text_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "json_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1400,
+          "buffer_copies": 0
+        },
+        "bytes_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "text_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "json_65536": {
+          "calls": 100,
+          "heap_allocs": 300,
+          "heap_bytes": 19663600,
+          "buffer_copies": 0
+        }
+      }
+    },
+    {
+      "timings": {
+        "open": {
+          "samples": 51,
+          "median_ns": 2251042,
+          "p95_ns": 2424167
+        },
+        "cold_open": {
+          "samples": 51,
+          "median_ns": 3664167,
+          "p95_ns": 5048792
+        },
+        "cached_open": {
+          "samples": 51,
+          "median_ns": 655708,
+          "p95_ns": 833958
+        },
+        "instantiate": {
+          "samples": 201,
+          "median_ns": 104083,
+          "p95_ns": 123208
+        },
+        "pool": {
+          "samples": 201,
+          "median_ns": 57209,
+          "p95_ns": 61500
+        },
+        "pool_wait": {
+          "samples": 201,
+          "median_ns": 57292,
+          "p95_ns": 58792
+        },
+        "batch_pool_1": {
+          "samples": 51,
+          "median_ns": 1145292,
+          "p95_ns": 1312125
+        },
+        "batch_pool_4": {
+          "samples": 51,
+          "median_ns": 740875,
+          "p95_ns": 1671875
+        },
+        "warm_call": {
+          "samples": 1001,
+          "median_ns": 8333,
+          "p95_ns": 17250
+        },
+        "warm_metrics": {
+          "samples": 1001,
+          "median_ns": 6791,
+          "p95_ns": 17500
+        },
+        "warm_trace": {
+          "samples": 1001,
+          "median_ns": 7916,
+          "p95_ns": 16667
+        }
+      },
+      "allocations": {
+        "bytes_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "text_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "json_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1400,
+          "buffer_copies": 0
+        },
+        "bytes_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "text_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "json_65536": {
+          "calls": 100,
+          "heap_allocs": 300,
+          "heap_bytes": 19663600,
+          "buffer_copies": 0
+        }
+      }
+    },
+    {
+      "timings": {
+        "open": {
+          "samples": 51,
+          "median_ns": 2246875,
+          "p95_ns": 2997916
+        },
+        "cold_open": {
+          "samples": 51,
+          "median_ns": 3857792,
+          "p95_ns": 9820250
+        },
+        "cached_open": {
+          "samples": 51,
+          "median_ns": 857875,
+          "p95_ns": 1492166
+        },
+        "instantiate": {
+          "samples": 201,
+          "median_ns": 109416,
+          "p95_ns": 131584
+        },
+        "pool": {
+          "samples": 201,
+          "median_ns": 60625,
+          "p95_ns": 79083
+        },
+        "pool_wait": {
+          "samples": 201,
+          "median_ns": 61709,
+          "p95_ns": 85208
+        },
+        "batch_pool_1": {
+          "samples": 51,
+          "median_ns": 1153459,
+          "p95_ns": 1371333
+        },
+        "batch_pool_4": {
+          "samples": 51,
+          "median_ns": 699334,
+          "p95_ns": 774708
+        },
+        "warm_call": {
+          "samples": 1001,
+          "median_ns": 9750,
+          "p95_ns": 17125
+        },
+        "warm_metrics": {
+          "samples": 1001,
+          "median_ns": 9750,
+          "p95_ns": 16167
+        },
+        "warm_trace": {
+          "samples": 1001,
+          "median_ns": 11666,
+          "p95_ns": 16709
+        }
+      },
+      "allocations": {
+        "bytes_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "text_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "json_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1400,
+          "buffer_copies": 0
+        },
+        "bytes_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "text_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "json_65536": {
+          "calls": 100,
+          "heap_allocs": 300,
+          "heap_bytes": 19663600,
+          "buffer_copies": 0
+        }
+      }
+    },
+    {
+      "timings": {
+        "open": {
+          "samples": 51,
+          "median_ns": 2674917,
+          "p95_ns": 20620333
+        },
+        "cold_open": {
+          "samples": 51,
+          "median_ns": 3681625,
+          "p95_ns": 4717667
+        },
+        "cached_open": {
+          "samples": 51,
+          "median_ns": 666583,
+          "p95_ns": 799458
+        },
+        "instantiate": {
+          "samples": 201,
+          "median_ns": 115958,
+          "p95_ns": 146125
+        },
+        "pool": {
+          "samples": 201,
+          "median_ns": 63750,
+          "p95_ns": 81417
+        },
+        "pool_wait": {
+          "samples": 201,
+          "median_ns": 60083,
+          "p95_ns": 77042
+        },
+        "batch_pool_1": {
+          "samples": 51,
+          "median_ns": 1161375,
+          "p95_ns": 1259208
+        },
+        "batch_pool_4": {
+          "samples": 51,
+          "median_ns": 724958,
+          "p95_ns": 808166
+        },
+        "warm_call": {
+          "samples": 1001,
+          "median_ns": 11792,
+          "p95_ns": 15291
+        },
+        "warm_metrics": {
+          "samples": 1001,
+          "median_ns": 8042,
+          "p95_ns": 16542
+        },
+        "warm_trace": {
+          "samples": 1001,
+          "median_ns": 7875,
+          "p95_ns": 16750
+        }
+      },
+      "allocations": {
+        "bytes_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "text_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "json_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1400,
+          "buffer_copies": 0
+        },
+        "bytes_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "text_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "json_65536": {
+          "calls": 100,
+          "heap_allocs": 300,
+          "heap_bytes": 19663600,
+          "buffer_copies": 0
+        }
+      }
+    },
+    {
+      "timings": {
+        "open": {
+          "samples": 51,
+          "median_ns": 2478750,
+          "p95_ns": 42776542
+        },
+        "cold_open": {
+          "samples": 51,
+          "median_ns": 3578875,
+          "p95_ns": 5086917
+        },
+        "cached_open": {
+          "samples": 51,
+          "median_ns": 658084,
+          "p95_ns": 947083
+        },
+        "instantiate": {
+          "samples": 201,
+          "median_ns": 106084,
+          "p95_ns": 130667
+        },
+        "pool": {
+          "samples": 201,
+          "median_ns": 57083,
+          "p95_ns": 69083
+        },
+        "pool_wait": {
+          "samples": 201,
+          "median_ns": 57417,
+          "p95_ns": 71375
+        },
+        "batch_pool_1": {
+          "samples": 51,
+          "median_ns": 1169541,
+          "p95_ns": 1460125
+        },
+        "batch_pool_4": {
+          "samples": 51,
+          "median_ns": 724958,
+          "p95_ns": 810584
+        },
+        "warm_call": {
+          "samples": 1001,
+          "median_ns": 12167,
+          "p95_ns": 14125
+        },
+        "warm_metrics": {
+          "samples": 1001,
+          "median_ns": 12125,
+          "p95_ns": 13208
+        },
+        "warm_trace": {
+          "samples": 1001,
+          "median_ns": 6334,
+          "p95_ns": 13750
+        }
+      },
+      "allocations": {
+        "bytes_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "text_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1200,
+          "buffer_copies": 0
+        },
+        "json_4": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 1400,
+          "buffer_copies": 0
+        },
+        "bytes_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "text_65536": {
+          "calls": 100,
+          "heap_allocs": 100,
+          "heap_bytes": 6554400,
+          "buffer_copies": 0
+        },
+        "json_65536": {
+          "calls": 100,
+          "heap_allocs": 300,
+          "heap_bytes": 19663600,
+          "buffer_copies": 0
+        }
+      }
+    }
+  ]
+}
