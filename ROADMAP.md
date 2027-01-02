@@ -16,14 +16,14 @@ These are targets. Test results and feedback from host applications can change t
 
 ## v0.10.0 — Measure startup and throughput
 
-Measure startup with an empty cache and a warm cache. Compare repeated calls, concurrent requests
-and pool waits on each supported platform. Measure the cost of metrics and tracing.
-Use a reproducible Morphir CLI example if one is available.
+[v0.10.0](https://github.com/Eleven19/extism-blood-sdk/releases/tag/v0.10.0) is available.
 
-Publish the results and test conditions. Use them to find unnecessary copies and detect slowdowns
-that exceed normal variation.
+- The SDK uses fewer temporary buffers for plug-in calls.
+- [Compare native measurements](https://eleven19.github.io/extism-blood-sdk/performance/) for startup,
+  concurrent requests, metrics and tracing on all three supported platforms.
+- Run `python3 benchmarks/compare.py` with two reports to check for performance changes.
 
-[Track v0.10.0](https://github.com/Eleven19/extism-blood-sdk/milestone/2)
+[Completed work for v0.10.0](https://github.com/Eleven19/extism-blood-sdk/milestone/2)
 
 ## v0.11.0 — Test reliability and resource limits
 

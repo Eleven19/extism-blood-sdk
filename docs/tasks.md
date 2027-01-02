@@ -186,7 +186,7 @@ To keep totals across requests or trace each call, see [Monitor plug-in calls](o
 
 See [Host performance](performance.md) for native measurements and the steps to compare two reports.
 
-Run the benchmark from the repository root. In the development version, use Python 3 to
+In SDK version 0.10.0 or later, run the benchmark from the repository root. Use Python 3 to
 build the host once and run it three times. On Windows, use `python` for `python3`.
 
 ```sh
