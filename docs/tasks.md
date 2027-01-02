@@ -47,7 +47,7 @@ Only the host can select a cache. A JSON manifest cannot set it.
 
 ### Give the host a directory
 
-In the development version, select `.Directory { path }` to use an application cache.
+In SDK version 0.9.0 or later, select `.Directory { path }` to use an application cache.
 Give an absolute path. The SDK creates missing folders and writes a temporary Wasmtime settings file
 in the cache directory. Each open uses a separate file, so two programs can start with the same new directory.
 The SDK reserves the `extism-wasmtime` subdirectory for Wasmtime. Keep your own files outside this

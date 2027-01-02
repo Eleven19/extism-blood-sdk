@@ -4,10 +4,16 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
+If you use both packages, update `extism` and `extism.http` together.
+
 ### Added
 
 - Use `CompilationCache.Directory { path }` to keep compiled code in a host directory without supplying a TOML file.
-  The SDK creates missing folders. If it cannot create or write the directory, the open fails with `LoadError.Invalid`.
+  The SDK creates missing folders and reserves the `extism-wasmtime` subdirectory for compiled code.
+  If it cannot create or write the directory, the open fails with `LoadError.Invalid`.
 - List imported functions with `imported_functions()` on a compiled or open plug-in. Use
   `CompiledPlugin.check_compatibility` to check host declarations without running guest code.
 - Inspect a local Wasm binary or text file with `blood run programs.inspect.main -- FILE`.

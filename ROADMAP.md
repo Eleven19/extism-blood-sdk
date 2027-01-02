@@ -6,14 +6,13 @@ These are targets. Test results and feedback from host applications can change t
 
 ## v0.9.0 — Inspect a plug-in before it runs
 
-The host needs to know which functions a plug-in expects and whether it can supply them.
+[v0.9.0](https://github.com/Eleven19/extism-blood-sdk/releases/tag/v0.9.0) is available.
 
-- Choose a directory for compiled code without writing a TOML file. This change is on `main` in [#17](https://github.com/Eleven19/extism-blood-sdk/pull/17).
-- List the functions that the main module and its dependencies import. Show the module, name, parameters and results.
-- Report missing functions, incompatible signatures and WASI requirements together.
-- Provide a command and an illustrated guide to inspect a local plug-in without running guest code.
+- [Choose a cache directory](https://eleven19.github.io/extism-blood-sdk/tasks/#give-the-host-a-directory) without writing a TOML file.
+- [Inspect a plug-in](https://eleven19.github.io/extism-blood-sdk/inspection/) and its dependencies without running guest code.
+  Check for missing functions, incompatible signatures and WASI requirements.
 
-[Track v0.9.0](https://github.com/Eleven19/extism-blood-sdk/milestone/1)
+[Completed work for v0.9.0](https://github.com/Eleven19/extism-blood-sdk/milestone/1)
 
 ## v0.10.0 — Measure startup and throughput
 
