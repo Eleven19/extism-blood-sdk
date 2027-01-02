@@ -1,0 +1,147 @@
+/// Render a snapshot. Guest and report strings only enter escaped text nodes.
+namespace inspection
+
+priv fn scope_of(r: Report) -> str {
+    if r.mode == "wasm" { return "Function inventory only. Host declarations were not checked." }
+    if !r.findings.is_empty() { return "Unresolved imports" }
+    "All imports matched."
+}
+
+/// Use JSON quoting to make control characters visible at the terminal.
+pub fn text(r: Report) -> str {
+    let out = "Mode ${std.json.encode(r.mode)}\n"
+    for m in r.modules {
+        out.push("Module ${std.json.encode(m.name)}  ${m.bytes} bytes\n")
+        for f in m.imports {
+            out.push("  import ${std.json.encode(f.module)} ${std.json.encode(f.name)} ${signature(f)}\n")
+        }
+        for f in m.exports {
+            let status = if r.mode == "wasm" { "" } else if f.callable { "  callable" } else { "  incompatible entry point" }
+            out.push("  export ${std.json.encode(f.name)}  ${f.params} parameters, ${f.results} results$status\n")
+        }
+    }
+    for f in r.findings {
+        out.push("${std.json.encode(f.source)} needs ${std.json.encode(f.module)} ${std.json.encode(f.name)}  ${std.json.encode(f.code)} ${std.json.encode(f.detail)}\n")
+    }
+    out.push("${scope_of(r)}\n")
+    out
+}
+
+priv fn esc(value: str) -> str { html.escape_text(value) }
+
+priv const HEAD: str = r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Extism | Inspection report</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7fb;--ink:#1b1c36;--quiet:#585b78;--card:#fff;--line:#d3d7e6;--link:#2747b5;--ok:#1c6b43;--issue:#b80f2c;--issue-bg:#fbe8ec}
+@media screen and (prefers-color-scheme:dark){:root{--bg:#151630;--ink:#e9eaf6;--quiet:#a5a8c6;--card:#1e2042;--line:#454974;--link:#aec2ff;--ok:#6be0a3;--issue:#ff9faf;--issue-bg:#3a1a33}}
+body{background:var(--bg);color:var(--ink);font:1rem/1.55 system-ui,sans-serif;max-width:58rem;margin:auto;padding:clamp(1rem,4vw,3rem);overflow-wrap:anywhere}
+h1,h2,h3{line-height:1.25}h1{margin:0 0 .5rem}h2{margin-top:1.6rem}
+header,footer{font-size:.9rem;color:var(--quiet);border-bottom:1px solid var(--line);padding:.75rem 0;margin-bottom:1.4rem}
+footer{border-bottom:0;border-top:1px solid var(--line);margin-top:2rem;margin-bottom:0}
+section,article,nav{padding:1rem 1.25rem;border:1px solid var(--line);background:var(--card);border-radius:.75rem;margin:1rem 0}
+article{border-left:5px solid var(--issue)}article p{margin:.25rem 0}nav a{display:inline-block;margin-right:1rem}
+.meta{color:var(--quiet);font-size:.95rem}.badge{display:inline-block;padding:.15rem .55rem;border-radius:.4rem;font-size:.82rem;font-weight:700}
+.badge-issue{background:var(--issue-bg);color:var(--issue)}.badge-ok{border:1px solid var(--ok);color:var(--ok)}
+a{color:var(--link)}code{font:.95em/1.5 ui-monospace,monospace;white-space:pre-wrap}
+table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left}
+th,td{padding:.5rem .35rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.85rem;color:var(--quiet)}tr:target{outline:2px solid var(--link);outline-offset:2px}
+@media(max-width:34rem){section,article,nav{padding:.7rem}td,th{font-size:.8rem}}
+@media print{:root{color-scheme:light}body{background:white;padding:0;font-size:10pt}tr,article{break-inside:avoid}h2,h3{break-after:avoid}}
+</style></head><body><header id="top">extism-blood-sdk &nbsp; / &nbsp; Inspection report</header><main>"#
+
+priv fn module_table(r: Report, m: Module, index: u64) -> str {
+    let role = if m.name == "main" { "main module" } else { "linked module" }
+    let out = "<section id=\"m$index\"><h2>Module <code>${esc(m.name)}</code></h2><p class=\"meta\">$role · ${m.bytes} input bytes</p>"
+    out.push("<h3>Function imports (${m.imports.len()})</h3>")
+    if !m.imports.is_empty() {
+        out.push("<table><thead><tr><th>Namespace</th><th>Function</th><th>Signature</th><th>Provider</th></tr></thead><tbody>")
+        for j in 0..m.imports.len() {
+            let f = m.imports[j]
+            let prov = match provider_of(r, f) {
+                .Module { index: pi, name: pname } => "<a href=\"#m$pi\">Module <code>${esc(pname)}</code></a>"
+                .Kernel => "Extism kernel"
+                .Host => "Host function"
+                .Wasi => "WASI Preview 1"
+                .External { .. } => "External"
+            }
+            let flag = if has_finding(r, m.name, f.module, f.name) { " <span class=\"badge badge-issue\">Issue</span>" } else { "" }
+            out.push("<tr id=\"m$index-i$j\"><td><code>${esc(f.module)}</code></td><td><code>${esc(f.name)}</code>$flag</td><td><code>${esc(signature(f))}</code></td><td>$prov</td></tr>")
+        }
+        out.push("</tbody></table>")
+    }
+    if m.name == "main" || !m.exports.is_empty() {
+        out.push("<h3>Function exports (${m.exports.len()})</h3>")
+        if !m.exports.is_empty() {
+            out.push("<table><thead><tr><th>Function</th><th>Parameters</th><th>Results</th>")
+            if r.mode == "extism" && m.name == "main" { out.push("<th>Entry point</th>") }
+            if m.name != "main" { out.push("<th>Used by</th>") }
+            out.push("</tr></thead><tbody>")
+            for k in 0..m.exports.len() {
+                let f = m.exports[k]
+                out.push("<tr id=\"m$index-e$k\"><td><code>${esc(f.name)}</code></td><td>${f.params}</td><td>${f.results}</td>")
+                if r.mode == "extism" && m.name == "main" {
+                    out.push(if f.callable { "<td>Callable</td>" } else { "<td>Incompatible</td>" })
+                }
+                if m.name != "main" {
+                    let users = consumers_of(r, m.name, f.name)
+                    if users.is_empty() {
+                        out.push("<td class=\"meta\">None</td>")
+                    } else {
+                        out.push("<td>")
+                        for u in 0..users.len() {
+                            if u > 0 { out.push(", ") }
+                            let (ci, cj) = users[u]
+                            out.push("<a href=\"#m$ci-i$cj\"><code>${esc(r.modules[ci].name)}</code></a>")
+                        }
+                        out.push("</td>")
+                    }
+                }
+                out.push("</tr>")
+            }
+            out.push("</tbody></table>")
+        }
+    }
+    out.push("</section>")
+    out
+}
+
+priv fn has_finding(r: Report, source: str, module: str, name: str) -> bool {
+    for f in r.findings {
+        if f.source == source && f.module == module && f.name == name { return true }
+    }
+    false
+}
+
+/// Make one offline document without scripts or external resources.
+pub fn document(r: Report, imported: bool) -> str {
+    let out = HEAD.clone()
+    let source = if imported { "Imported JSON. Checks were not repeated." } else { "Native inspection. The guest did not run." }
+    let (mods, imps, exps, finds) = counts(r)
+    out.push("<h1>${scope_of(r)}</h1><p class=\"meta\">$source</p>")
+    out.push("<p>Modules $mods · Imports $imps · Exports $exps · Findings $finds</p><nav aria-label=\"Modules\">")
+    for i in 0..r.modules.len() {
+        out.push("<a href=\"#m$i\">${esc(r.modules[i].name)}</a>")
+    }
+    out.push("</nav>")
+    if !r.findings.is_empty() { out.push("<h2>What needs attention</h2>") }
+    for f in r.findings {
+        let jump = match find_import(r, f.source, f.module, f.name) {
+            .Some((mi, ii)) => " · <a href=\"#m$mi-i$ii\">Inspect import</a>"
+            .None => ""
+        }
+        out.push("<article><span class=\"badge badge-issue\">${esc(f.code)}</span>$jump<p><code>${esc(f.source)}</code> needs <code>${esc(f.module)} → ${esc(f.name)}</code></p><p>${esc(f.detail)}</p></article>")
+    }
+    for i in 0..r.modules.len() { out.push(module_table(r, r.modules[i], i)) }
+    out.push("<h2>Inspection scope</h2><p>Function imports and exports. The export table gives parameter and result counts only.</p>")
+    if r.mode == "extism" {
+        let wasi = if r.wasi { "on" } else { "off" }
+        out.push("<p>WASI Preview 1 $wasi · Block declarations ${r.blocks.len()}</p>")
+        for block in r.blocks { out.push("<p><code>${esc(block)}</code></p>") }
+    }
+    out.push("</main><footer>Report version ${r.schemaVersion} · <a href=\"#top\">Back to top</a></footer></body></html>\n")
+    out
+}

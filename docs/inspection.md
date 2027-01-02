@@ -2,6 +2,7 @@
 
 Your ticket plug-in exports `check`. It also needs a host function called `stamp`.
 Can your host supply the right function? Use SDK version 0.9.0 or later to check before you start the guest.
+You can also explore the same example in the [interactive browser inspector](inspector.md) without uploading files.
 
 ![A ticket plug-in needs stamp. The host offers stamp. The checker compares the name and the i64 input and result without stamping a ticket.](pictures/inspection.svg)
 

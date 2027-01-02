@@ -46,3 +46,21 @@ if (themeButtons.length) {
     if (event.key === "theme") applyTheme(readTheme());
   });
 }
+
+// Home page collapsible directory filter.
+const dirFilter = document.getElementById("dir-filter");
+if (dirFilter) {
+  const groups = Array.from(document.querySelectorAll("[data-dir-group]"));
+  dirFilter.addEventListener("input", () => {
+    const q = dirFilter.value.trim().toLowerCase();
+    for (const group of groups) {
+      let visible = 0;
+      for (const item of group.querySelectorAll("[data-page-item]")) {
+        const match = !q || item.textContent.toLowerCase().includes(q);
+        item.hidden = !match;
+        if (match) visible++;
+      }
+      group.hidden = visible === 0;
+    }
+  });
+}

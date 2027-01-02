@@ -1,0 +1,257 @@
+/// Inspection data independent of the native SDK. Store no module bytes or local paths.
+namespace inspection
+
+/// A function that this module needs.
+@derive(std.Json, Eq, Show)
+pub struct Import {
+    pub module: str
+    pub name: str
+    pub params: Vec<str>
+    pub results: Vec<str>
+}
+
+/// The native SDK gives counts for exports and exact types for imports.
+@derive(std.Json, Eq, Show)
+pub struct Export {
+    pub name: str
+    pub params: u64
+    pub results: u64
+    pub callable: bool
+}
+
+/// A module in link order. The main module comes last.
+@derive(std.Json, Eq, Show)
+pub struct Module {
+    pub name: str
+    pub bytes: u64
+    pub imports: Vec<Import>
+    pub exports: Vec<Export>
+}
+
+/// An unresolved import. Resource checks can also give a finding.
+@derive(std.Json, Eq, Show)
+pub struct Finding {
+    pub source: str
+    pub module: str
+    pub name: str
+    pub code: str
+    pub detail: str
+}
+
+/// A snapshot of the input interface and the checks the host requested.
+@derive(std.Json, Eq, Show)
+pub struct Report {
+    pub schemaVersion: u64
+    pub mode: str
+    pub wasi: bool
+    pub blocks: Vec<str>
+    pub modules: Vec<Module>
+    pub findings: Vec<Finding>
+}
+
+/// Where an import is expected to come from.
+@derive(Eq, Show)
+pub enum Provider {
+    Module { index: u64, name: str }
+    Kernel
+    Host
+    Wasi
+    External { namespace_name: str }
+}
+
+/// Check the supported version and the invariants used by both renderers.
+pub fn valid(r: Report) -> bool {
+    if r.schemaVersion != 1 || r.modules.is_empty() || r.modules.len() > 128 { return false }
+    if r.mode != "extism" && r.mode != "wasm" { return false }
+    if r.mode == "wasm" && (r.wasi || !r.blocks.is_empty() || !r.findings.is_empty()) { return false }
+    let seen = Set.new<str>()
+    for m in r.modules {
+        if m.name.is_empty() || !seen.insert(m.name.clone()) { return false }
+        for f in m.imports {
+            for t in f.params { if !known_type(t) { return false } }
+            for t in f.results { if !known_type(t) { return false } }
+        }
+    }
+    r.modules[r.modules.len() - 1].name == "main" && r.findings.all({ f => seen.contains(f.source) })
+}
+
+priv fn known_type(t: str) -> bool {
+    match t {
+        "i32" | "i64" | "f32" | "f64" | "v128" | "funcref" | "externref" | "ref" => true
+        _ => false
+    }
+}
+
+/// Display a WebAssembly function type in declaration order.
+pub fn signature(f: Import) -> str {
+    "(${std.text.join(f.params, ", ")}) -> (${std.text.join(f.results, ", ")})"
+}
+
+/// Classify the provider namespace of an import against the report's linked modules.
+pub fn provider_of(r: Report, imp: Import) -> Provider {
+    if imp.module == "extism:host/env" { return .Kernel }
+    if imp.module == "extism:host/user" { return .Host }
+    if imp.module == "wasi_snapshot_preview1" { return .Wasi }
+    for i in 0..r.modules.len() {
+        if r.modules[i].name == imp.module && r.modules[i].name != "main" {
+            return .Module { index: i, name: r.modules[i].name.clone() }
+        }
+    }
+    .External { namespace_name: imp.module.clone() }
+}
+
+/// Human-readable label for a provider.
+pub fn provider_label(p: Provider) -> str {
+    match p {
+        .Module { name, .. } => "Linked module \"$name\""
+        .Kernel => "Extism kernel (extism:host/env)"
+        .Host => "Host function (extism:host/user)"
+        .Wasi => "WASI Preview 1 (wasi_snapshot_preview1)"
+        .External { namespace_name } => "External namespace \"$namespace_name\""
+    }
+}
+
+/// Find the index of a module by name.
+pub fn find_module(r: Report, name: str) -> Option<u64> {
+    for i in 0..r.modules.len() {
+        if r.modules[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// Find the first import index in module `source` that matches `module` and `name`.
+pub fn find_import(r: Report, source: str, module: str, name: str) -> Option<(u64, u64)> {
+    let mi = find_module(r, source) ?? return .None
+    let imports = r.modules[mi].imports
+    for j in 0..imports.len() {
+        if imports[j].module == module && imports[j].name == name { return .Some((mi, j)) }
+    }
+    .None
+}
+
+/// Find all findings affecting a specific import.
+pub fn findings_for_import(r: Report, source: str, module: str, name: str) -> Vec<Finding> {
+    let out: Vec<Finding> = []
+    for f in r.findings {
+        if f.source == source && f.module == module && f.name == name { out.push(f.clone()) }
+    }
+    out
+}
+
+/// Count findings that originate in module `name`.
+pub fn findings_for_module(r: Report, name: str) -> u64 {
+    let count: u64 = 0
+    for f in r.findings {
+        if f.source == name { count += 1 }
+    }
+    count
+}
+
+/// Find all `(module_index, import_index)` pairs that import `export_name` from `module_name`.
+pub fn consumers_of(r: Report, module_name: str, export_name: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..r.modules.len() {
+        let imports = r.modules[i].imports
+        for j in 0..imports.len() {
+            if imports[j].module == module_name && imports[j].name == export_name {
+                out.push((i, j))
+            }
+        }
+    }
+    out
+}
+
+/// Whether an import has the signature of an Extism host block function.
+/// Never infer a block contract automatically; show this only as guidance.
+pub fn is_block_candidate(imp: Import) -> bool {
+    imp.module == "extism:host/user" && imp.params.len() == 1 && imp.params[0] == "i64"
+        && imp.results.len() == 1 && imp.results[0] == "i64"
+}
+
+/// Total counts: `(modules, imports, exports, findings)`.
+pub fn counts(r: Report) -> (u64, u64, u64, u64) {
+    let imports: u64 = 0
+    let exports: u64 = 0
+    for m in r.modules {
+        imports += m.imports.len()
+        exports += m.exports.len()
+    }
+    (r.modules.len(), imports, exports, r.findings.len())
+}
+
+/// Built-in ticket example, with or without the `stamp` host block declaration.
+pub fn sample_ticket(stamped: bool) -> Report {
+    let blocks: Vec<str> = if stamped { ["stamp"] } else { [] }
+    let findings: Vec<Finding> = if stamped {
+        []
+    } else {
+        [Finding {
+            source: "main"
+            module: "extism:host/user"
+            name: "stamp"
+            code: "Missing"
+            detail: "Supply this import in the host or a linked module."
+        }]
+    }
+    Report {
+        schemaVersion: 1
+        mode: "extism"
+        wasi: false
+        blocks
+        modules: [Module {
+            name: "main"
+            bytes: 214
+            imports: [
+                Import { module: "extism:host/user", name: "stamp", params: ["i64"], results: ["i64"] }
+                Import { module: "extism:host/env", name: "input_offset", params: [], results: ["i64"] }
+            ]
+            exports: [Export { name: "check", params: 0, results: 1, callable: true }]
+        }]
+        findings
+    }
+}
+
+/// Built-in multi-module calculator example showing module-to-module linking.
+pub fn sample_calculator() -> Report {
+    Report {
+        schemaVersion: 1
+        mode: "extism"
+        wasi: false
+        blocks: []
+        modules: [
+            Module {
+                name: "math"
+                bytes: 64
+                imports: []
+                exports: [Export { name: "add", params: 2, results: 1, callable: false }]
+            }
+            Module {
+                name: "main"
+                bytes: 148
+                imports: [
+                    Import { module: "math", name: "add", params: ["i32", "i32"], results: ["i32"] }
+                    Import { module: "extism:host/env", name: "output_set", params: ["i64", "i64"], results: [] }
+                ]
+                exports: [Export { name: "calculate", params: 0, results: 1, callable: true }]
+            }
+        ]
+        findings: []
+    }
+}
+
+/// Built-in plain Wasm library example in inventory mode.
+pub fn sample_library() -> Report {
+    Report {
+        schemaVersion: 1
+        mode: "wasm"
+        wasi: false
+        blocks: []
+        modules: [Module {
+            name: "main"
+            bytes: 58
+            imports: []
+            exports: [Export { name: "answer", params: 0, results: 1, callable: true }]
+        }]
+        findings: []
+    }
+}

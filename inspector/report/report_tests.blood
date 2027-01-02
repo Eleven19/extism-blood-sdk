@@ -1,0 +1,100 @@
+namespace inspection
+
+priv fn sample() -> Report {
+    Report {
+        schemaVersion: 1, mode: "extism", wasi: false, blocks: []
+        modules: [Module {
+            name: "main", bytes: 8, exports: []
+            imports: [Import { module: "extism:host/user", name: "<tag>", params: ["i64"], results: ["i64"] }]
+        }]
+        findings: [Finding {
+            source: "main", module: "extism:host/user", name: "<tag>", code: "Missing", detail: "<script>alert(1)</script>"
+        }]
+    }
+}
+
+test "round trips a snapshot and escapes guest names and imported findings" {
+    let r = sample()
+    let copy = std.json.decode<Report>(std.json.encode(r))?
+    assert valid(copy) && r == copy
+    let page = document(copy, true)
+    assert !page.contains("<script") && !page.contains("<tag>")
+    assert page.contains("&lt;tag&gt;") && page.contains("Imported JSON")
+    assert page.contains("href=\"#m0\"") && page.contains("id=\"m0\"")
+    assert page.contains("href=\"#m0-i0\"") && page.contains("id=\"m0-i0\"")
+}
+
+test "rejects unknown versions, invalid value types and findings for missing modules" {
+    let r = sample()
+    r.schemaVersion = 2
+    assert !valid(r)
+    r.schemaVersion = 1
+    r.modules[0].imports[0].params.push("bad")
+    assert !valid(r)
+    let other = sample()
+    other.findings[0].source = "absent"
+    assert !valid(other)
+}
+
+test "resolves providers, consumers and block candidates across linked modules" {
+    let calc = sample_calculator()
+    assert valid(calc)
+    assert provider_of(calc, calc.modules[1].imports[0]) == Provider.Module { index: 0, name: "math" }
+    assert provider_of(calc, calc.modules[1].imports[1]) == Provider.Kernel
+    assert consumers_of(calc, "math", "add") == [(1u64, 0u64)]
+
+    let ticket = sample_ticket(false)
+    assert valid(ticket)
+    assert is_block_candidate(ticket.modules[0].imports[0])
+    assert !is_block_candidate(ticket.modules[0].imports[1])
+    assert findings_for_module(ticket, "main") == 1
+    let page = document(calc, false)
+    assert page.contains("href=\"#m0\"") && page.contains("href=\"#m1-i0\"")
+}
+
+test "scans core Wasm binaries and rejects components and truncated modules" {
+    // Minimal valid empty core Wasm module
+    let empty: Vec<u8> = [0x00u8, 0x61u8, 0x73u8, 0x6du8, 0x01u8, 0x00u8, 0x00u8, 0x00u8]
+    let report = inspect_wasm([("main", empty)], "auto", false, [])?
+    assert valid(report) && report.mode == "wasm" && report.modules[0].bytes == 8
+
+    // Component Model binary magic must be rejected explicitly
+    let comp: Vec<u8> = [0x00u8, 0x61u8, 0x73u8, 0x6du8, 0x0du8, 0x00u8, 0x01u8, 0x00u8]
+    let comp_err = match try scan_wasm("main", comp) {
+        .Ok(_) => ""
+        .Err(e) => e.message
+    }
+    assert comp_err.contains("components")
+
+    // Truncated header must fail cleanly
+    let short: Vec<u8> = [0x00u8, 0x61u8, 0x73u8, 0x6du8, 0x01u8]
+    assert (try scan_wasm("main", short)).is_err()
+
+    // Core Wasm module importing extism:host/user.stamp (i64)->(i64) and exporting check ()->(i32)
+    let wasm: Vec<u8> = [
+        0x00u8, 0x61u8, 0x73u8, 0x6du8, 0x01u8, 0x00u8, 0x00u8, 0x00u8
+        // Type section (id=1, len=10): 2 types: (i64)->(i64) and ()->(i32)
+        0x01u8, 0x0au8, 0x02u8
+        0x60u8, 0x01u8, 0x7eu8, 0x01u8, 0x7eu8
+        0x60u8, 0x00u8, 0x01u8, 0x7fu8
+        // Import section (id=2, len=26): "extism:host/user" "stamp" func type 0
+        0x02u8, 0x1au8, 0x01u8
+        0x10u8, 'e', 'x', 't', 'i', 's', 'm', ':', 'h', 'o', 's', 't', '/', 'u', 's', 'e', 'r'
+        0x05u8, 's', 't', 'a', 'm', 'p'
+        0x00u8, 0x00u8
+        // Function section (id=3, len=2): 1 local func with type 1
+        0x03u8, 0x02u8, 0x01u8, 0x01u8
+        // Export section (id=7, len=9): "check" func idx 1 (after 1 imported func)
+        0x07u8, 0x09u8, 0x01u8
+        0x05u8, 'c', 'h', 'e', 'c', 'k'
+        0x00u8, 0x01u8
+    ]
+    let missing = inspect_wasm([("main", wasm.clone())], "auto", false, [])?
+    assert valid(missing) && missing.mode == "extism"
+    assert missing.findings.len() == 1 && missing.findings[0].code == "Missing"
+    assert missing.modules[0].exports.len() == 1
+    assert missing.modules[0].exports[0] == Export { name: "check", params: 0, results: 1, callable: true }
+
+    let ok = inspect_wasm([("main", wasm)], "auto", false, ["stamp"])?
+    assert valid(ok) && ok.findings.is_empty()
+}

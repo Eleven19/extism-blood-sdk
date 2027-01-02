@@ -35,7 +35,7 @@ test "has the pages of this project" {
     for section in sections() { for page in section.pages { slugs.push(page.slug.clone()) } }
     assert slugs == [
         "start", "blood", "install", "test"
-        "calls", "inspection", "manifest", "wasi", "wasi-streams", "host-functions", "logging", "http", "limits", "tasks", "performance", "diagnostics", "observability"
+        "calls", "inspection", "inspector", "manifest", "wasi", "wasi-streams", "host-functions", "logging", "http", "limits", "tasks", "performance", "diagnostics", "observability"
         "pair", "marketplace", "contract", "kit", "rental", "shared"
         "choices", "failures", "trust", "versions", "components"
         "reference", "examples", "how-it-works", "differences", "troubleshooting", "roadmap", "changelog"
@@ -47,6 +47,7 @@ test "makes the complete site, and each link goes somewhere" {
         let files = site_files("..", "/extism-blood-sdk")?
         check_links(files, "/extism-blood-sdk")?
         assert files.any({ f => f.path == "index.html" }) && files.any({ f => f.path == "copy.js" })
+        assert files.any({ f => f.path == "inspector/index.html" }) && files.any({ f => f.path == "inspector.js" }) && files.any({ f => f.path == "inspector-worker.js" })
         check_markdown_links(files)?
         for file in files {
             if file.path.ends_with(".html") {
@@ -55,6 +56,8 @@ test "makes the complete site, and each link goes somewhere" {
                 assert text.contains("<link rel=\"describedby\" type=\"text/plain\" href=\"/extism-blood-sdk/llms.txt\">")
                 assert text.contains("localStorage.getItem(\"theme\")")
                 assert text.contains("data-theme-set=\"light\"") && text.contains("data-theme-set=\"dark\"") && text.contains("data-theme-set=\"system\"")
+                // Worker script loads only on the inspector page.
+                assert text.contains("inspector.js") == (file.path == "inspector/index.html")
             }
         }
         let texts = Map.new<str, str>()
@@ -65,6 +68,10 @@ test "makes the complete site, and each link goes somewhere" {
         }
         assert types.get("llms.txt")? == "text/plain; charset=utf-8"
         assert texts.get("roadmap/index.html.md")?.contains("extism-blood-sdk/milestone/1")
+        let insp_html = texts.get("inspector/index.html") ?? ""
+        assert insp_html.contains("\"ticket-stamped\"") && insp_html.contains("\"calculator\"")
+        let home_html = texts.get("index.html") ?? ""
+        assert home_html.contains("class=\"path-grid\"") && home_html.contains("id=\"dir-filter\"")
         for section in sections() { for page in section.pages {
             let path = "${page.slug}/index.html.md"
             assert types.get(path)? == "text/markdown; charset=utf-8"

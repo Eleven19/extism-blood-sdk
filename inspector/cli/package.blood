@@ -1,0 +1,13 @@
+/// Native command line and TUI for the plug-in inspector.
+Package {
+    name: "inspector"
+    entry: "inspector.main"
+    deps: [
+        Dep { name: "inspection" }
+        Dep { name: "extism", caps: [.Fs], allow_ffi: true }
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi {}
+}
