@@ -38,7 +38,7 @@ test "has the pages of this project" {
         "calls", "inspection", "inspector", "manifest", "wasi", "wasi-streams", "host-functions", "logging", "http", "limits", "tasks", "performance", "diagnostics", "observability"
         "pair", "marketplace", "contract", "kit", "rental", "shared"
         "choices", "failures", "trust", "versions", "components"
-        "reference", "examples", "how-it-works", "differences", "troubleshooting", "roadmap", "changelog"
+        "reference", "examples", "how-it-works", "languages", "differences", "troubleshooting", "roadmap", "changelog"
     ]
 }
 

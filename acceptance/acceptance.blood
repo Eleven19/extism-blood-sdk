@@ -6,7 +6,9 @@ namespace acceptance
 fn call_line(mut plugin: extism.Plugin, name: str, input: [u8]) -> str
     needs { extism.Wasmtime, extism.Http, std.Log }
 {
-    let result: Result<Vec<u8>, extism.CallError> = try plugin.call_with(name, input, { call => std.text.upper(call.text()?) })
+    let result: Result<Vec<u8>, extism.CallError> = try plugin.call_with(name, input, { call =>
+        if call.name == "host_reflect" { call.text()? } else { std.text.upper(call.text()?) }
+    })
     match result {
         .Ok(output) => "ok ${std.text.from_utf8_lossy(output)}"
         .Err(extism.CallError.Plugin { message, .. }) => "error $message"
@@ -19,7 +21,7 @@ pub fn main() fails { std.sys.IoError, extism.LoadError, extism.PoolError } {
         let args = std.os.args()
         let manifest = extism.Manifest.from_json(std.text.from_utf8_lossy(std.sys.Fs.read(args[0])?))?.with_response_headers()
         let input = std.bytes.of_str(args[1])
-        let functions = [extism.HostFn.block("shout")]
+        let functions = [extism.HostFn.block("shout"), extism.HostFn.block("host_reflect")]
         if args[2] == "--pool" {
             // Reuse the same worker so that each call tests the reset after the previous request.
             let code = extism.CompiledPlugin.new(move manifest)?

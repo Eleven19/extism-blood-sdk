@@ -35,11 +35,13 @@ This page compares the source of this SDK with Extism 1.42.0. The features below
 
 ## The same
 
-A test compares these with Extism's own library, which uses the Rust SDK:
+A test (`scripts/acceptance.sh`) compares these with `libextism` 1.42.0 (the Rust SDK) and, where applicable, the Extism CLI 1.6.2. See [Plug-in languages](languages.md) for the full compatibility table.
 
-- The input, the output, and the error message.
-- The running total across two calls to a Rust plug-in with a custom set of vowels.
-- A C plug-in that returns part of its input, accepts empty input and handles a new call after an error.
+- The input, the output, and the error message across Blood, Rust, C, Go, AssemblyScript, JavaScript and Python plug-ins.
+- Rust plug-ins covering config and variables (`count_vowels`), greetings (`greet`), custom host functions (`reflect`), HTTP GET/POST/blocked requests (`http`), and WASI file reads, writes, read-only paths and missing config errors (`read_write`).
+- C plug-ins covering input slices, empty input, config, variables, pool resets, custom host functions (`shout`) and recovery after an error.
+- Go (`wasip1`), AssemblyScript, JavaScript (`extism-js`) and Python (`extism-py`) plug-ins covering config, variables, errors and (for Go and JavaScript) custom host functions.
+- Haskell reactor initialization (`_initialize` followed once by `hs_init(0, 0)`).
 - The config and the variables from call to call, and what occurs without variables.
 - HTTP requests to an allowed server, an answer 404, a body that is too large, and a server that is not allowed.
 - A trap, a time limit, and a function that is not there.

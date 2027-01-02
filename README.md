@@ -131,13 +131,15 @@ scripts/readme_test.sh                       # follows this README in an empty f
 cd site && blood check && blood lint && blood test
 ```
 
-`acceptance.sh` compares Blood, Rust and C plug-ins in this SDK, the Extism CLI and
-[libextism](https://github.com/extism/extism/releases). Set `LIBEXTISM` to the folder that has `extism.h` and the library.
-Outside CI, the script skips comparisons with hosts that are not installed.
+`acceptance.sh` compares Blood, Rust, C, Go, AssemblyScript, JavaScript, Python and Haskell plug-ins in this SDK,
+the Extism CLI and [libextism](https://github.com/extism/extism/releases). Set `LIBEXTISM` to the folder that has
+`extism.h` and the library. Outside CI, the script skips comparisons with hosts or compilers that are not installed.
+See [Plug-in languages](docs/languages.md) for the pinned versions and compatibility table.
 
-The script downloads the [Rust plug-in](https://github.com/extism/plugins/tree/v1.1.1/count_vowels) and the
-[C PDK header](https://github.com/extism/c-pdk/tree/v1.1.0). It checks both SHA-256 values before use.
-It builds the [C plug-in](scripts/c_guest.c) with the same Clang and `wasm-ld` that Blood uses.
+The script downloads the pinned [Rust plug-ins](https://github.com/extism/plugins/releases/tag/v1.1.1), the
+[C PDK header](https://github.com/extism/c-pdk/tree/v1.1.0), and the `extism-js`, `extism-py` and Binaryen tools.
+It checks every SHA-256 value before use. It builds the [C plug-ins](scripts/c_guest.c) with the same Clang and
+`wasm-ld` that Blood uses, and compiles the Go, AssemblyScript, JavaScript and Python fixtures from `scripts/guests/`.
 
 The Rust plug-in counts the two letters `o` in `Hello, World!`. Two calls to one open plug-in give running totals
 of 2 and 4. Two requests on the same pool worker give 2 and 2 because the pool clears the variables after each request.
