@@ -43,6 +43,7 @@ pub fn sections() -> Vec<Section> {
             Page { slug: "http", title: "HTTP", summary: "Let a plug-in send requests to the servers that you allow." }
             Page { slug: "limits", title: "Limits", summary: "Limit time, fuel and memory for each plug-in." }
             Page { slug: "tasks", title: "Plug-ins and tasks", summary: "Reuse compiled modules, run calls at the same time and cancel a call." }
+            Page { slug: "performance", title: "Host performance", summary: "Compare startup, pool requests and warm calls. Check a new run against a baseline." }
             Page { slug: "diagnostics", title: "Profiling and debugging", summary: "Find a slow function, read a Wasm stack trace and prepare a guest for a debugger." }
             Page { slug: "observability", title: "Monitor plug-in calls", summary: "Trace a call and measure time, fuel, memory and failures." }
         ] }
