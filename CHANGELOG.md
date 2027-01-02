@@ -4,6 +4,22 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-02
+
+This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
+If you use both packages, update `extism` and `extism.http` together.
+
+### Added
+
+- Expanded Rust (`extism/plugins` v1.1.1) and C (`c-pdk` v1.1.0) conformance tests in `scripts/acceptance.sh`
+  covering greetings, config, variables, pool reset, host functions (`shout`, `host_reflect`), HTTP requests
+  and WASI file access against `libextism` 1.42.0 and Extism CLI 1.6.2.
+- Reproducible pinned guest fixtures for Go (`go-pdk` v1.1.3, standard Go `wasip1`), AssemblyScript
+  (`@extism/as-pdk` 1.0.0), JavaScript (`extism-js` v1.7.0), Python (`extism-py` v0.1.5 on Linux x86-64 and
+  macOS arm64) and Haskell reactor startup (`_initialize` followed once by `hs_init(0, 0)`).
+- Published the plug-in language compatibility table in `docs/languages.md` and on the documentation site at
+  `/languages/`.
+
 ## [0.11.0] - 2027-01-02
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.

@@ -41,11 +41,15 @@ These are targets. Test results and feedback from host applications can change t
 
 ## v0.12.0 — Test more plug-in languages
 
-Extend the Blood, Rust and C tests. Add examples for Go or TinyGo, AssemblyScript, JavaScript and Python.
-Verify Haskell initialization and execution. Compare results with the Extism CLI and libextism where possible.
-Publish a compatibility table with the tested PDK versions and known differences.
+[v0.12.0](https://github.com/Eleven19/extism-blood-sdk/releases/tag/v0.12.0) is available.
 
-[Track v0.12.0](https://github.com/Eleven19/extism-blood-sdk/milestone/4)
+- Expanded Blood, Rust and C conformance tests against `libextism` 1.42.0 and Extism CLI 1.6.2.
+- Added reproducible pinned fixtures for Go (`wasip1`), AssemblyScript, JavaScript (`extism-js`),
+  Python (`extism-py`, Linux and macOS) and Haskell reactor startup (`_initialize` then `hs_init(0, 0)`).
+- Published the [plug-in languages compatibility table](https://eleven19.github.io/extism-blood-sdk/languages/)
+  with pinned PDK versions, WASI requirements and known differences.
+
+[Completed work for v0.12.0](https://github.com/Eleven19/extism-blood-sdk/milestone/4)
 
 ## v0.13.0 — Build an extension host
 
