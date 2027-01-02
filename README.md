@@ -20,7 +20,7 @@ You need Blood 0.0.30, and `clang` from LLVM 22. The SDK works on Linux x86-64, 
 ```sh
 blood new hello
 cd hello
-blood pkg add github:Eleven19/extism-blood-sdk@v0.10.0 --path core --name extism --caps Fs --allow-ffi
+blood pkg add github:Eleven19/extism-blood-sdk@v0.11.0 --path core --name extism --caps Fs --allow-ffi
 curl -LO https://github.com/extism/plugins/releases/download/v1.1.1/count_vowels.wasm
 ```
 
@@ -64,7 +64,7 @@ A plug-in cannot send requests until you do three things:
 1. Add the second package. The command stops, and prints `Grant` lines. Copy them into `package.blood`, and run the command again:
 
    ```sh
-   blood pkg add github:Eleven19/extism-blood-sdk@v0.10.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
+   blood pkg add github:Eleven19/extism-blood-sdk@v0.11.0 --path http --name extism.http --caps Clock,Fs,Net,Process,Random,Scheduler --allow-ffi
    ```
 
 2. Write `extism.http.Live` in place of `extism.Live`.
@@ -85,15 +85,15 @@ open <http://localhost:8080>.
 
 ## What it supports
 
-| Extism feature | Version 0.10.0 |
+| Extism feature | Version 0.11.0 |
 | --- | --- |
 | Calls with bytes, text and JSON | Yes |
 | Manifest in Extism's JSON form | Yes, with files, base64 data and optional downloads |
 | [Config](docs/manifest.md#config), variables, log | Change, remove or restore settings between calls |
 | [Export inspection](docs/calls.md#ask-if-a-function-is-there) | List exports and check signatures before running the guest |
-| [Import inspection](docs/inspection.md) | Check host functions, signatures and WASI requirements before running the guest |
+| [Import inspection](docs/inspection.md) | Check host functions, signatures and WASI requirements via API, CLI, TUI, offline HTML or [browser inspector](docs/inspector.md) |
 | [Host function context](docs/host-functions.md#time) | Read the plug-in ID and remaining call time |
-| [Limits for linked modules](docs/limits.md#limit-the-number-of-resources) | Limit instances, memories and tables per store |
+| [Limits for linked modules](docs/limits.md#limit-the-number-of-resources-and-linked-module-memory) | Limit instances, memories and tables per store, plus configurable Wasm stack (`max_wasm_stack_bytes`) |
 | [Host functions](docs/host-functions.md#return-several-values) | Up to 16 results per function |
 | HTTP | Yes, with TLS 1.3 and without redirects |
 | Limits for time, memory, variables and HTTP answers | Yes |

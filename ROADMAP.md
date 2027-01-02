@@ -27,13 +27,17 @@ These are targets. Test results and feedback from host applications can change t
 
 ## v0.11.0 — Test reliability and resource limits
 
-Run long tests that open, cancel, reset and close plug-ins. Check for leaked memory, handles and workers.
-Test recovery after traps, timeouts and cancellation during concurrent calls.
+[v0.11.0](https://github.com/Eleven19/extism-blood-sdk/releases/tag/v0.11.0) is available.
 
-Check whether the Wasmtime C API can support a configurable stack limit and a memory budget shared by
-linked modules. Document what the host can enforce and how to diagnose failures.
+- Stress-tested repeated loads, traps, stack overflows, timeouts, fuel exhaustion, concurrent cancellations,
+  resets and pool reuse under Linux and macOS sanitizers.
+- Added configurable Wasm stack limits via `EngineConfig.max_wasm_stack_bytes`, documented the Wasmtime C API
+  bounds for [linked-module memory](https://eleven19.github.io/extism-blood-sdk/limits/#limit-the-number-of-resources-and-linked-module-memory),
+  and added failure recovery guidance.
+- Added the CLI, TUI and [browser plug-in inspector](https://eleven19.github.io/extism-blood-sdk/inspector/)
+  with standalone offline HTML reports.
 
-[Track v0.11.0](https://github.com/Eleven19/extism-blood-sdk/milestone/3)
+[Completed work for v0.11.0](https://github.com/Eleven19/extism-blood-sdk/milestone/3)
 
 ## v0.12.0 — Test more plug-in languages
 

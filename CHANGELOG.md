@@ -4,6 +4,29 @@ This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-02
+
+This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
+If you use both packages, update `extism` and `extism.http` together.
+
+### Added
+
+- Set `EngineConfig.max_wasm_stack_bytes` (64 KiB to 14 MiB; default 8 MiB) to configure the Wasm stack limit
+  per engine and recover cleanly after stack overflow traps.
+- Stress tests for concurrent `CompiledPlugin` instantiate/close lifecycles, repeated trap/stack-overflow/fuel/reset
+  recovery, concurrent `PluginPool` cancellation and worker reuse, multi-result host callback aborts, and WASI capture resets.
+- Optional plug-in inspector CLI and TUI (`blood run inspector.main -- inspect FILE [--tui] [--json] [--html FILE]`)
+  with standalone offline HTML reports and a local browser inspector at `/inspector/`.
+- Documented the pinned Wasmtime C API evaluation for linked-module memory limits and added a runtime failure
+  diagnosis table in `docs/limits.md` and `docs/troubleshooting.md`.
+
+### Changed
+
+- Hardened cleanup in `core/shim.c` for unconsumed host callback results on close, captured WASI buffers on reset,
+  and linked module duplication.
+- Simplified the documentation site front page and top navigation bar with focused path cards and a searchable
+  directory.
+
 ## [0.10.0] - 2027-01-01
 
 This release is for Blood 0.0.30 on Linux x86-64, macOS arm64 and Windows x86-64.
