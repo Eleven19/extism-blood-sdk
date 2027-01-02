@@ -1,5 +1,31 @@
-/// Compare ways to run one four-byte echo request. An optional Wasmtime TOML file adds a disk cache case.
+/// Compare ways to run a four-byte echo request.
 namespace host_bench
+
+priv const WARMUPS: u64 = 5
+priv const CALLS: u64 = 1001
+priv const BATCH: u64 = 16
+
+// Accept spans and count events without formatting them or writing to a file.
+priv service Events { fn count() -> u64; }
+
+priv layer Counter: std.Log, Events {
+    let messages: std.sync.Mutex<u64> = std.sync.Mutex.new<u64>(0)
+    fn enabled(_level: std.log.Level, _target: str) -> bool { true }
+    fn emit(_level: std.log.Level, _target: str, _ctx: Option<std.log.SpanContext>, _msg: str, _fields: [std.log.Field]) {
+        std.sync.Mutex.with(messages, { mut n => n += 1 })
+    }
+    fn begin_span(_level: std.log.Level, _target: str, _parent: Option<std.log.SpanContext>,
+                  _name: str, _fields: [std.log.Field]) -> Option<std.log.SpanOpen> {
+        let trace_id = std.log.TraceId.from_u64s(0, 1) ?? return .None
+        let span_id = std.log.SpanId.from_u64(1) ?? return .None
+        let ctx = std.log.SpanContext { trace_id, span_id, flags: 1 }
+        .Some(std.log.SpanOpen.new(ctx, .None, 0))
+    }
+    fn end_span(move open: std.log.SpanOpen, _status: std.log.SpanStatus, _fields: [std.log.Field]) {
+        let _ = std.log.SpanOpen.into_parts(move open)
+    }
+    fn count() -> u64 { std.sync.Mutex.with(messages, { mut n => n }) }
+}
 
 priv fn echo() -> extism.Manifest {
     extism.Manifest.new(std.bytes.of_str(r#"(module
@@ -19,7 +45,7 @@ priv fn request(mut p: extism.Plugin)
 priv fn measure(name: str, count: u64, run: () -> () fails E)
     needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, E }
 {
-    for _ in 0..5 { run()? }
+    for _ in 0..WARMUPS { run()? }
     let samples: Vec<u64> = []
     for _ in 0..count {
         let start = std.sys.Clock.now()
@@ -32,17 +58,112 @@ priv fn measure(name: str, count: u64, run: () -> () fails E)
     std.sys.Stdio.write_out("$name,$count,$median,$p95\n")?
 }
 
-pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError, extism.PoolError, extism.PoolWaitError } {
-    provide { std.sys.Host, std.Log.Null, extism.Live } {
+priv fn concurrent(code: extism.CompiledPlugin, size: u64)
+    needs { extism.Wasmtime, extism.Http, std.Log, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, extism.LoadError, extism.CallError, extism.PoolWaitError }
+{
+    let pool = extism.PluginPool.new(code, [], size)?
+    defer extism.PluginPool.close(move pool)
+    let token = pool.token()
+    measure("batch_pool_$size", 51, { =>
+        let results = std.tasks.for_n_bounded(BATCH, 4, { _ =>
+            try token.wait_with(5000, { mut p => try request(mut p) })
+        })
+        for result in results {
+            let call = result.clone()?
+            call?
+        }
+    })?
+    assert pool.stats().acquired == (WARMUPS + 51) * BATCH
+}
+
+priv fn warm_call(name: str, mode: extism.Observability)
+    needs { extism.Wasmtime, extism.Http, std.Log, Events, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, extism.LoadError, extism.CallError }
+{
+    let p = extism.Plugin.open(echo(), [], extism.EngineConfig { observability: mode })?
+    defer extism.Plugin.close(move p)
+    let before = Events.count()
+    measure(name, CALLS, { => request(mut p)? })?
+    if mode == .Off {
+        assert p.metrics() == .None
+    } else {
+        let .Some(metrics) = p.metrics() else { assert false; return }
+        assert metrics.calls == WARMUPS + CALLS
+    }
+    let expected = if mode == .Trace { 2 * (WARMUPS + CALLS) } else { 0 }
+    assert Events.count() - before == expected
+}
+
+// The counters belong to this thread. Read them outside the timing runs.
+priv fn allocations(name: str, run: () -> () fails E)
+    needs { std.sys.Stdio } fails { std.sys.IoError, E }
+{
+    for _ in 0..WARMUPS { run()? }
+    let before = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    let copies = std.perf.buffer_copies()
+    for _ in 0..100 { run()? }
+    let allocated = std.perf.heap_allocs() - before
+    let size = std.perf.heap_bytes() - bytes
+    let copied = std.perf.buffer_copies() - copies
+    std.sys.Stdio.write_out("$name,100,$allocated,$size,$copied\n")?
+}
+
+priv fn profile_calls()
+    needs { extism.Wasmtime, extism.Http, std.Log, std.sys.Stdio }
+    fails { std.sys.IoError, extism.LoadError, extism.CallError }
+{
+    std.sys.Stdio.write_out("case,calls,heap_allocs,heap_bytes,buffer_copies\n")?
+    let p = extism.Plugin.open(echo(), [])?
+    defer extism.Plugin.close(move p)
+    for size in [4u64, 65536u64] {
+        let text = "a".repeat(size)
+        let bytes = std.bytes.of_str(text)
+        allocations("bytes_$size", { => assert p.call("echo", bytes)? == bytes })?
+        allocations("text_$size", { => assert p.call_text("echo", text)? == text })?
+        allocations("json_$size", { => assert p.call_json<str, str>("echo", text)? == text })?
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, extism.LoadError, extism.CallError, extism.PoolError, extism.PoolWaitError } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Counter, extism.Live } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "--allocations" {
+            profile_calls()?
+            return 0
+        }
+        let scratch = args.len() == 2 && args[0] == "--cache-dir"
+        if !scratch && (args.len() > 1 || (args.len() == 1 && args[0] == "--cache-dir")) {
+            std.sys.Stdio.eprintln("Use host_bench [cache.toml | --cache-dir EMPTY_DIRECTORY | --allocations]")
+            return 1
+        }
+        if scratch && !std.sys.Fs.list(args[1])?.is_empty() {
+            std.sys.Stdio.eprintln("Give an empty directory for the cache benchmark.")
+            return 1
+        }
         std.sys.Stdio.write_out("case,samples,median_ns,p95_ns\n")?
         measure("open", 51, { =>
             let p = extism.Plugin.open(echo(), [])?
             defer extism.Plugin.close(move p)
             request(mut p)?
         })?
-        let args = std.os.args()
-        if args.len() == 1 {
-            let engine = extism.EngineConfig { cache: .File { path: args[0].clone() } }
+        if scratch {
+            let index = 0u64
+            measure("cold_open", 51, { =>
+                index += 1
+                let path = std.path.join(args[1], "cold-$index")
+                let engine = extism.EngineConfig { cache: .Directory { path } }
+                let p = extism.Plugin.open(echo(), [], engine)?
+                defer extism.Plugin.close(move p)
+                request(mut p)?
+            })?
+        }
+        if scratch || args.len() == 1 {
+            let cache: extism.CompilationCache = if scratch {
+                .Directory { path: std.path.join(args[1], "warm") }
+            } else { .File { path: args[0].clone() } }
+            let engine = extism.EngineConfig { cache: move cache }
             measure("cached_open", 51, { =>
                 let p = extism.Plugin.open(echo(), [], engine)?
                 defer extism.Plugin.close(move p)
@@ -65,8 +186,11 @@ pub fn main() fails { std.sys.IoError, extism.LoadError, extism.CallError, extis
         measure("pool_wait", 201, { =>
             token.wait_with(50, { mut p => request(mut p)? })?
         })?
-        let warm = code.instantiate([])?
-        defer extism.Plugin.close(move warm)
-        measure("warm_call", 1001, { => request(mut warm)? })?
+        concurrent(code, 1)?
+        concurrent(code, 4)?
+        warm_call("warm_call", .Off)?
+        warm_call("warm_metrics", .Metrics)?
+        warm_call("warm_trace", .Trace)?
+        0
     }
 }

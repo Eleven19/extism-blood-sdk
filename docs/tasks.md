@@ -182,21 +182,48 @@ To keep totals across requests or trace each call, see [Monitor plug-in calls](o
 | `fuel_consumed` | Call fuel, excluding initialization. Absent when fuel is off |
 | `memory_bytes` | Size of the main module's memory named `memory`, if exported. Other memories and host allocations are excluded |
 
-To compare the cost of different ways to call a plug-in, run this command from the repository root.
+## Compare startup and call costs
+
+Run the benchmark from the repository root. In the development version, use Python 3 to
+build the host once and run it three times. On Windows, use `python` for `python3`.
 
 ```sh
-blood run --release host_bench.main
+python3 benchmarks/run.py
 ```
 
-The benchmark checks the same four-byte echo reply each time. It skips five warm-up requests per case
-and prints the median and 95th percentile in nanoseconds. It measures one request at a time.
-`open` includes compilation and `instantiate` reuses the compiled code. The `pool` and `pool_wait`
-cases reuse a worker and include cleanup. They compare `try_with` and `wait_with` when a worker is idle.
-`warm_call` keeps guest state between requests. Use the same machine and
-build settings to compare runs.
+Open `dist/benchmarks.json`. The report includes the Git commit, local change status,
+Blood and Wasmtime versions, system details and sample counts. Use `--runs 5` for five runs
+or `--output first.json` to keep a separate report. Compare runs on the same machine with
+the same settings. Keep results from an emulator separate from results on native hardware.
 
-To add a `cached_open` case, run `blood run --release host_bench.main -- cache.toml`.
-The warm-up requests populate the cache. The timed requests each open and close a new plug-in.
+Each timing case checks a four-byte echo reply and skips five warm-up samples.
+`median_ns` and `p95_ns` give the median and 95th percentile in nanoseconds per sample.
+
+| Case | What one sample measures |
+| --- | --- |
+| `open` | Compile without a disk cache, open, call and close |
+| `cold_open` | Open with a new empty cache, compile, call and close. This includes directory creation and cache writes |
+| `cached_open` | Open, call and close with the cache that the warm-up calls filled |
+| `instantiate` | Open from compiled code in memory, call and close |
+| `pool` and `pool_wait` | Use `try_with` or `wait_with` on an idle worker, including cleanup |
+| `batch_pool_1` and `batch_pool_4` | Complete 16 requests with up to four concurrent tasks and one or four workers, including scheduling, waits and cleanup |
+| `warm_call`, `warm_metrics` and `warm_trace` | Call one open instance with monitoring off, with metrics, or with tracing |
+
+For a batch, divide 16 by the duration in seconds to get requests per second.
+The trace receiver accepts spans and counts events in memory. A receiver that formats
+events or writes to a file can cost more.
+
+The `allocations` section measures 100 calls per case in a separate process. It compares
+bytes, text and JSON strings with 4 bytes or 64 KiB of input before JSON encoding.
+The totals come from Blood's counters on the calling thread. They exclude allocations
+inside Wasmtime and the C code. `heap_bytes` counts bytes allocated over all calls.
+It does not give peak memory use.
+
+For a single run with CSV output, use `blood run --release host_bench.main`.
+Add `-- cache.toml` to test a Wasmtime cache file, `-- --cache-dir PATH` to test both
+cache cases in an empty directory, or `-- --allocations` for the allocation counts.
+Give an absolute path. The Python command removes its temporary caches after each run.
+If you give a directory yourself, the benchmark leaves the caches there.
 
 ## Stop a call
 

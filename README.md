@@ -122,7 +122,8 @@ blood test --asan                            # Linux and macOS
 blood test --tsan                            # Linux and macOS
 python3 examples/wasi/check.py               # runs the WASI command and reactor
 python3 scripts/check_cache.py               # opens one new cache from two processes
-blood run --release host_bench.main         # compares ways to run a plug-in
+blood run --release host_bench.main          # compares ways to run a plug-in
+python3 benchmarks/run.py                    # records timings and allocation counts
 scripts/acceptance.sh                        # compares with other Extism hosts
 scripts/readme_test.sh                       # follows this README in an empty folder
 cd site && blood check && blood lint && blood test

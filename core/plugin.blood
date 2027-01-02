@@ -316,7 +316,7 @@ priv fn drive(mut p: Plugin, name: str, input: [u8], mut outcome: CallOutcome, h
 {
     let raw = p.raw
     errdefer Wasmtime.abort(raw)
-    let event = Wasmtime.start(raw, std.bytes.of_str(name), input, p.state.timeout_ms)
+    let event = Wasmtime.start(raw, name, input, p.state.timeout_ms)
     while event == HOST_CALL {
         let module = read_text(raw, MODULE)
         if module == ENV_MODULE {
@@ -350,7 +350,7 @@ pub fn Plugin.call_text(mut p: Plugin, name: str, input: str) -> str
     let outcome = CallOutcome.HostError
     let span = begin_call(p)
     defer end_call(mut p, move span, outcome)
-    let output = plain(mut p, name, std.bytes.of_str(input), mut outcome)?
+    let output = plain(mut p, name, input, mut outcome)?
     outcome = .BadOutput
     let text = text_of(move output)?
     outcome = .Success
@@ -364,7 +364,7 @@ pub fn Plugin.call_json<I: std.Json, O: std.Json>(mut p: Plugin, name: str, inpu
     let outcome = CallOutcome.HostError
     let span = begin_call(p)
     defer end_call(mut p, move span, outcome)
-    let output = plain(mut p, name, std.bytes.of_str(std.json.encode(input)), mut outcome)?
+    let output = plain(mut p, name, std.json.encode(input), mut outcome)?
     outcome = .BadOutput
     let value = std.json.decode_bytes<O>(output) catch { bad => fail CallError.BadOutput { message: "$bad" } }
     outcome = .Success
@@ -372,7 +372,10 @@ pub fn Plugin.call_json<I: std.Json, O: std.Json>(mut p: Plugin, name: str, inpu
 }
 
 priv fn text_of(move output: Vec<u8>) -> str fails { CallError } {
-    std.text.from_utf8(output) catch { std.Malformed { .. } => fail CallError.BadOutput { message: "the output is not UTF-8" } }
+    let bytes = std.bytes.Bytes.from_vec(move output)
+    std.bytes.Bytes.into_str(move bytes) catch {
+        std.Malformed { .. } => fail CallError.BadOutput { message: "the output is not UTF-8" }
+    }
 }
 
 /// The output of a call that came to its end with `event`.
