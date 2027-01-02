@@ -1,0 +1,11 @@
+{
+  "name": "extism-blood-sdk-as-guest",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@extism/as-pdk": "1.0.0"
+  },
+  "devDependencies": {
+    "assemblyscript": "0.27.36"
+  }
+}

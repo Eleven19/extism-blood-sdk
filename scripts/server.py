@@ -14,6 +14,15 @@ faulthandler.dump_traceback_later(5)
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        found = self.path == "/hello"
+        body = b"hello from server" if found else b""
+        self.send_response(200 if found else 404)
+        self.send_header("content-type", "text/plain")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length", 0)))
         found = self.path == "/echo"

@@ -32,6 +32,17 @@ static void shout(ExtismCurrentPlugin *plugin, const ExtismVal *inputs, ExtismSi
   outputs[0].v.i64 = (int64_t)reply;
 }
 
+static void host_reflect(ExtismCurrentPlugin *plugin, const ExtismVal *inputs, ExtismSize n_inputs,
+                         ExtismVal *outputs, ExtismSize n_outputs, void *data) {
+  (void)n_inputs, (void)n_outputs, (void)data;
+  ExtismMemoryHandle text = (ExtismMemoryHandle)inputs[0].v.i64;
+  ExtismSize length = extism_current_plugin_memory_length(plugin, text);
+  ExtismMemoryHandle reply = extism_current_plugin_memory_alloc(plugin, length);
+  uint8_t *memory = extism_current_plugin_memory(plugin);
+  memcpy(memory + reply, memory + text, length);
+  outputs[0].v.i64 = (int64_t)reply;
+}
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
   _setmode(_fileno(stdout), _O_BINARY);
@@ -45,11 +56,12 @@ int main(int argc, char **argv) {
   size_t length = file ? fread(manifest, 1, sizeof manifest, file) : 0;
   if (file) fclose(file);
   ExtismValType i64 = ExtismValType_I64;
-  ExtismFunction *function = extism_function_new("shout", &i64, 1, &i64, 1, shout, NULL, NULL);
-  const ExtismFunction *functions[] = {function};
+  ExtismFunction *fn_shout = extism_function_new("shout", &i64, 1, &i64, 1, shout, NULL, NULL);
+  ExtismFunction *fn_reflect = extism_function_new("host_reflect", &i64, 1, &i64, 1, host_reflect, NULL, NULL);
+  const ExtismFunction *functions[] = {fn_shout, fn_reflect};
   char *message = NULL;
   int wasi = strcmp(argv[3], "--wasi") == 0;
-  ExtismPlugin *plugin = extism_plugin_new((const uint8_t *)manifest, length, functions, 1, wasi, &message);
+  ExtismPlugin *plugin = extism_plugin_new((const uint8_t *)manifest, length, functions, 2, wasi, &message);
   if (!plugin) {
     fprintf(stderr, "cannot load the plug-in: %s\n", message);
     extism_plugin_new_error_free(message);
@@ -65,6 +77,7 @@ int main(int argc, char **argv) {
     }
   }
   extism_plugin_free(plugin);
-  extism_function_free(function);
+  extism_function_free(fn_shout);
+  extism_function_free(fn_reflect);
   return 0;
 }
