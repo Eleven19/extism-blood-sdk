@@ -84,3 +84,16 @@ found a defect in itself, or that it got no more memory. In the second case, use
 ### the output is not UTF-8
 
 `call_text` got other bytes. Use `call`.
+
+## Diagnose runtime failures
+
+| Failure | Likely cause | What to do |
+| --- | --- | --- |
+| `CallError.Trap` with `trap == 0` | Stack overflow from deep recursion or a tight `max_wasm_stack_bytes` | Check guest recursion or raise `EngineConfig.max_wasm_stack_bytes` (default 8 MiB, up to 14 MiB). The next call starts a fresh instance automatically |
+| `CallError.Trap` on first call with linked modules | A module exceeded `max_memories`, `max_instances`, `max_tables`, or `with_max_pages` | Count the Extism kernel plus every linked module in `EngineConfig` limits and verify `with_max_pages` |
+| `CallError.Timeout` | Infinite loop or slow host/WASI operation | Pair `with_timeout_ms` with `with_fuel` and `with_max_pages`. Remember a running host function finishes before the timeout takes effect |
+| `CallError.OutOfFuel` | Call or module start exhausted its fuel budget | Read `plugin.fuel_consumed()` and adjust `with_fuel` or `with_initialization_fuel` |
+| `CallError.Cancelled` | Another task called `CancelToken.cancel()` | The damaged store is discarded; the next call or pool checkout receives a fresh instance |
+| `LoadError.Invalid` with `max_wasm_stack_bytes` | Value is below `65_536` (64 KiB) or above `14_680_064` (14 MiB) | Choose a value inside `[65_536, 14_680_064]` or leave it `.None` for the 8 MiB default |
+
+Enable `EngineConfig { trace_traps: true }` and read [`Plugin.last_trace()`](reference.md#pluginlast_trace) after a trap to see the Wasm frames that failed. Call [`Plugin.reset()`](reference.md#pluginreset) to discard guest state and release captured WASI output buffers between requests.

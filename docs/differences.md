@@ -19,7 +19,8 @@ This page compares the source of this SDK with Extism 1.42.0. The features below
 | | Rust SDK | This SDK |
 | --- | --- | --- |
 | After a trap | The next call uses the same instance | The next call starts a new instance |
-| `max_pages` | One limit for all memories together. The plug-in stops at the limit | A limit for each memory. `memory.grow` gives -1, as Wasm says |
+| `max_pages` | One limit for all memories together. The plug-in stops at the limit | A limit for each memory (via Wasmtime C API `wasmtime_store_limiter`). Pair with `EngineConfig.max_memories` to bound linked modules; `memory.grow` gives -1, as Wasm says |
+| Stack limit | Fixed by Wasmtime defaults | Configurable per engine via `EngineConfig.max_wasm_stack_bytes` (64 KiB to 14 MiB; default 8 MiB) |
 | `max_pages` and tables | No limit | The same limit, in bytes |
 | HTTP | On | Off, until the program has [an HTTP client](http.md) |
 | HTTP redirects | It follows them, and does not check the new host | It does not follow them. The plug-in gets the status |

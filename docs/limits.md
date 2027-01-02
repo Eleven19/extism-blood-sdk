@@ -50,9 +50,9 @@ If a module starts with more memory than the limit, it loads, but each call fail
 The limit is for each memory, and not for all together. It also applies to each table. The Rust SDK is different here, see
 [Differences](differences.md).
 
-## Limit the number of resources
+## Limit the number of resources and linked-module memory
 
-With SDK version 0.7.0 or later, the host can set three limits in [`EngineConfig`](reference.md#engineconfig).
+With SDK version 0.7.0 or later, the host can set three store resource limits in [`EngineConfig`](reference.md#engineconfig).
 Each open plug-in has its own Wasmtime store. The limits apply to the kernel, the main module
 and all linked modules together. An unset limit uses the Wasmtime default.
 
@@ -63,16 +63,42 @@ and all linked modules together. An unset limit uses the Wasmtime default.
 | `max_tables` | Wasm tables |
 
 For example, with `max_memories: .Some(3)` and `with_max_pages(256)`, the store can have
-at most three linear memories of 16 MiB each. The kernel uses one of them.
+at most three linear memories of 16 MiB each. The kernel uses one of them, leaving two for the
+main module and one linked module.
 Each memory still has its own limit. Free space in one does not increase the limit of another.
-The 48 MiB bound excludes tables, compiled code and host allocations. Each pool member has its own bound.
+The 48 MiB ceiling (`max_memories × max_pages × 64 KiB`) excludes tables, compiled code and host allocations.
+Each pool member has its own bound.
+
+Why is there no single pooled byte budget shared across linked memories? The pinned Wasmtime C API
+exposes only `wasmtime_store_limiter`, which sets a per-memory byte cap and a total memory count.
+It does not expose a per-store custom `ResourceLimiter` callback like Wasmtime's Rust API.
+Wasmtime's custom `wasmtime_memory_creator_t` runs at the engine level rather than per store and
+requires replacing Wasmtime's guard-page virtual memory allocator, so this SDK keeps the safe
+per-store `max_pages` and `max_memories` bounds.
 
 If the kernel cannot fit, opening an instance fails with `LoadError.Invalid`. If a linked module
 or the main module cannot fit, the first call fails with `CallError.Trap`.
 
 ## Stack
 
-The Wasm stack has 8 MiB. Deep recursion ends with `Trap`. This limit is fixed.
+By default, each plug-in has an 8 MiB Wasm stack inside a 16 MiB worker thread stack.
+Deep recursion ends with `CallError.Trap` (trap code `0`), and the next call starts a fresh instance.
+
+To tighten or raise the stack limit, set `max_wasm_stack_bytes` in [`EngineConfig`](reference.md#engineconfig).
+Accepted values range from `65_536` (64 KiB) to `14_680_064` (14 MiB), leaving headroom for native
+and async frames inside the 16 MiB worker thread stack. Values outside that range fail at load time
+with `LoadError.Invalid`. When omitted, the limit remains 8 MiB.
+
+## Diagnose and recover from failures
+
+After `CallError.Trap`, `CallError.Timeout`, `CallError.OutOfFuel`, or `CallError.Cancelled`,
+the runtime discards the damaged Wasmtime store and starts a fresh instance on the next call.
+Persistent variables and config stay intact. Call [`Plugin.reset`](reference.md#pluginreset) to
+discard guest state, last-call diagnostics, and captured WASI buffers explicitly between calls.
+
+Turn on `trace_traps: true` in [`EngineConfig`](reference.md#engineconfig) to inspect Wasm stack
+frames with [`Plugin.last_trace`](reference.md#pluginlast_trace) after a trap. See
+[Troubleshooting](troubleshooting.md#diagnose-runtime-failures) for common failure causes and remedies.
 
 ## What the limits do not do
 

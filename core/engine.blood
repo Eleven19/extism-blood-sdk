@@ -47,7 +47,15 @@ pub struct EngineConfig {
     pub max_memories: Option<u32> = .None
     /// Maximum tables in one store.
     pub max_tables: Option<u32> = .None
+    /// Maximum Wasm stack size in bytes (64 KiB to 14 MiB). When omitted, uses 8 MiB.
+    pub max_wasm_stack_bytes: Option<u64> = .None
 }
+
+/// Minimum configurable Wasm stack size (64 KiB).
+priv const MIN_WASM_STACK_BYTES: u64 = 65_536
+
+/// Maximum configurable Wasm stack size (14 MiB), leaving headroom inside the 16 MiB worker stack.
+priv const MAX_WASM_STACK_BYTES: u64 = 14_680_064
 
 /// Compile for speed, allow parallel compilation and leave the disk cache off.
 pub const DEFAULT_ENGINE: EngineConfig = EngineConfig {}
@@ -95,8 +103,17 @@ priv fn configure_engine(raw: Raw, engine: EngineConfig) needs { Wasmtime } fail
         interval = settings.interval_ms
         limit = settings.max_samples
     }
+    let stack_bytes: u64 = match engine.max_wasm_stack_bytes {
+        .Some(bytes) => {
+            if bytes < MIN_WASM_STACK_BYTES || bytes > MAX_WASM_STACK_BYTES {
+                fail LoadError.Invalid { message: "max_wasm_stack_bytes must be between 65536 and 14680064" }
+            }
+            bytes
+        }
+        .None => 0
+    }
     if !Wasmtime.configure(raw, engine.cache != .Disabled, path, cache_toml, level, engine.parallel_compilation,
-                           engine.debug_info, engine.trace_traps, interval, limit) {
+                           engine.debug_info, engine.trace_traps, interval, limit, stack_bytes) {
         fail LoadError.Invalid { message: read_text(raw, ERROR) }
     }
 }

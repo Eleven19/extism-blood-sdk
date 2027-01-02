@@ -35,6 +35,8 @@
 #define ENV "extism:host/env"
 #define WORKER_STACK (16u << 20)
 #define WASM_STACK (8u << 20)
+#define MIN_WASM_STACK (64u << 10)
+#define MAX_WASM_STACK (14u << 20)
 #define MAX_PARAMS 16
 #define MAX_RESULTS 16
 #define MAX_TRACE_FRAMES 16
@@ -1011,7 +1013,13 @@ failed:
 // Keep the plug-in handle on failure so the caller can read Wasmtime's error before closing it.
 bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t len,
                             const uint8_t *settings, size_t settings_len, uint8_t level, bool parallel,
-                            bool debug_info, bool trace, uint32_t interval_ms, uint32_t limit) {
+                            bool debug_info, bool trace, uint32_t interval_ms, uint32_t limit,
+                            uint64_t stack_bytes) {
+  if (stack_bytes && (stack_bytes < MIN_WASM_STACK || stack_bytes > MAX_WASM_STACK)) {
+    say(p, "max_wasm_stack_bytes out of range");
+    return false;
+  }
+  size_t wasm_stack = stack_bytes ? (size_t)stack_bytes : WASM_STACK;
   p->trace_traps = trace;
   p->interval_ns = (uint64_t)interval_ms * 1000000u;
   p->sample_limit = limit;
@@ -1019,8 +1027,8 @@ bool extism_blood_configure(plugin *p, bool cache, const uint8_t *path, size_t l
   wasmtime_config_debug_info_set(config, debug_info);
   wasmtime_config_epoch_interruption_set(config, true);
   wasmtime_config_consume_fuel_set(config, p->metered);
-  wasmtime_config_max_wasm_stack_set(config, WASM_STACK);
-  wasmtime_config_async_stack_size_set(config, WASM_STACK + (1u << 20));
+  wasmtime_config_max_wasm_stack_set(config, wasm_stack);
+  wasmtime_config_async_stack_size_set(config, wasm_stack + (1u << 20));
   wasmtime_config_cranelift_opt_level_set(config, level);
   wasmtime_config_parallel_compilation_set(config, parallel);
   if (cache) {
@@ -1172,8 +1180,11 @@ plugin *extism_blood_duplicate(plugin *source) {
     if (!extism_blood_preopen(p, (const uint8_t *)d->host, strlen(d->host), (const uint8_t *)d->guest, strlen(d->guest))) goto fail;
   }
   for (dependency *d = source->deps; d; d = d->next) {
-    if (!add_dependency(p, d->name, strlen(d->name), d->module)) goto fail;
-    p->deps->module = wasmtime_module_clone(d->module);
+    wasmtime_module_t *cloned = wasmtime_module_clone(d->module);
+    if (!add_dependency(p, d->name, strlen(d->name), cloned)) {
+      wasmtime_module_delete(cloned);
+      goto fail;
+    }
   }
   // add_dependency prepends. Restore the source's checked order without inspecting imports again.
   dependency *list = p->deps;
@@ -1436,6 +1447,10 @@ static void clear_result(plugin *p) {
 void extism_blood_reset(plugin *p) {
   end_life(p);
   clear_result(p);
+  clear(&p->out.buf);
+  p->out.capacity = 0;
+  clear(&p->err.buf);
+  p->err.capacity = 0;
 }
 
 int32_t extism_blood_start(plugin *p, const uint8_t *name, size_t name_len, const uint8_t *input, size_t input_len,
@@ -1711,6 +1726,7 @@ void extism_blood_close(plugin *p) {
     free(f);
   }
   for (int i = 0; i < MAX_PARAMS; i++) clear(&p->args[i]);
+  for (int i = 0; i < MAX_RESULTS; i++) clear(&p->answers[i]);
   clear(&p->input);
   clear(&p->output);
   clear(&p->error);
