@@ -1,0 +1,181 @@
+/// Stress tests for repeated lifecycles, recovery after failures, cancellation and pool reuse.
+namespace extism
+
+priv const PAIR_HOST: str = r#"(module
+  (import "extism:host/user" "pair" (func $pair (param i64) (result i64 i64)))
+  (import "extism:host/env" "input_offset" (func $in (result i64)))
+  (import "extism:host/env" "length" (func $length (param i64) (result i64)))
+  (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+  (func (export "run") (result i32) (local $a i64) (local $b i64)
+    (call $pair (call $in))
+    (local.set $b)
+    (local.set $a)
+    (call $out (local.get $a) (call $length (local.get $a)))
+    (i32.const 0)))"#
+
+priv const WASI_ECHO: str = r#"(module
+  (import "wasi_snapshot_preview1" "fd_write" (func $fd_write (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 8) "ok\n")
+  (func (export "run") (result i32)
+    (i32.store (i32.const 0) (i32.const 8))
+    (i32.store (i32.const 4) (i32.const 3))
+    (drop (call $fd_write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 16)))
+    (i32.const 0)))"#
+
+priv fn stress_compiled(rounds: u64, tag: str) -> u64
+    needs { Wasmtime, Http, std.Log } fails { LoadError }
+{
+    let code = CompiledPlugin.new(edge())?
+    defer CompiledPlugin.close(move code)
+    let ok: u64 = 0
+    for i in 0..rounds {
+        let p = code.instantiate([])?
+        defer Plugin.close(move p)
+        let want = "$tag-$i"
+        if (p.call_text("echo", want) ?? "") == want { ok += 1 }
+    }
+    ok
+}
+
+test "repeated open, instantiate and close cycles complete cleanly across concurrent tasks" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks } {
+        scope {
+            let a = fork { try stress_compiled(20, "a") }
+            let b = fork { try stress_compiled(20, "b") }
+            let c = fork { try stress_compiled(20, "c") }
+            let d = fork { try stress_compiled(20, "d") }
+            assert a.join_ok() == Result.Ok(20)
+            assert b.join_ok() == Result.Ok(20)
+            assert c.join_ok() == Result.Ok(20)
+            assert d.join_ok() == Result.Ok(20)
+        }
+    }
+}
+
+test "recovers across repeated traps, stack overflows, fuel exhaustion and resets" {
+    provide { Live, std.Log.Null } {
+        let cfg = EngineConfig { trace_traps: true, max_wasm_stack_bytes: .Some(65_536) }
+        let p = Plugin.open(edge().with_fuel(500_000).with_timeout_ms(500), [], cfg)?
+        defer Plugin.close(move p)
+        for i in 0..10u64 {
+            let dirty: Result<Vec<u8>, CallError> = try p.call("dirty", [])
+            assert dirty is .Err(CallError.Trap { trap: 9, .. })
+            assert !p.last_trace().is_empty()
+
+            let deep: Result<Vec<u8>, CallError> = try p.call("deep", [])
+            assert deep is .Err(CallError.Trap { trap: 0, .. })
+
+            let spin: Result<Vec<u8>, CallError> = try p.call("spin", [])
+            assert spin == Result.Err(CallError.OutOfFuel)
+
+            let payload = "ok-$i"
+            assert p.call_text("echo", payload)? == payload
+            assert p.last_trace().is_empty()
+
+            p.reset()
+            assert p.last_call() == .None
+            assert p.call_text("echo", "after-reset-$i")? == "after-reset-$i"
+        }
+    }
+}
+
+priv fn cancel_soon(token: CancelToken) needs { Wasmtime, std.sys.Clock } {
+    let pause = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move pause)
+    let start = std.sys.Clock.now()
+    while !token.cancel() && std.sys.Clock.now() - start < 2_000_000_000 {
+        let _ = pause.wait_timeout(1_000_000)
+    }
+}
+
+test "cancels concurrent spinning calls and restores pool workers for reuse" {
+    provide { Live, std.Log.Null, std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let code = CompiledPlugin.new(edge().with_timeout_ms(5_000))?
+        defer CompiledPlugin.close(move code)
+        let pool = PluginPool.new(code, [], 2)?
+        defer PluginPool.close(move pool)
+        let ptoken = pool.token()
+
+        for round in 0..4u64 {
+            scope {
+                let first = fork {
+                    ptoken.wait_with(2_000, { mut p =>
+                        let h = p.cancel_handle()
+                        defer CancelHandle.close(move h)
+                        let ct = h.token()
+                        scope {
+                            let killer = fork { cancel_soon(ct) }
+                            let res: Result<Vec<u8>, CallError> = try p.call("spin", [])
+                            killer.join_ok()
+                            assert res == Result.Err(CallError.Cancelled)
+                        }
+                        p.call_text("echo", "first-$round") ?? "call-err"
+                    }) catch {
+                        PoolWaitError.Timeout => "pool-timeout"
+                        PoolWaitError.Cancelled => "pool-cancelled"
+                    }
+                }
+                let second = fork {
+                    ptoken.wait_with(2_000, { mut p =>
+                        let h = p.cancel_handle()
+                        defer CancelHandle.close(move h)
+                        let ct = h.token()
+                        scope {
+                            let killer = fork { cancel_soon(ct) }
+                            let res: Result<Vec<u8>, CallError> = try p.call("spin", [])
+                            killer.join_ok()
+                            assert res == Result.Err(CallError.Cancelled)
+                        }
+                        p.call_text("echo", "second-$round") ?? "call-err"
+                    }) catch {
+                        PoolWaitError.Timeout => "pool-timeout"
+                        PoolWaitError.Cancelled => "pool-cancelled"
+                    }
+                }
+                assert first.join_ok() == "first-$round"
+                assert second.join_ok() == "second-$round"
+            }
+        }
+        let stats = pool.stats()
+        assert stats.capacity == 2 && stats.idle == 2 && stats.in_use == 0 && stats.waiting == 0
+    }
+}
+
+test "unwinds cleanly when multi-result host callbacks fail and recover" {
+    provide { Live, std.Log.Null } {
+        let pair_fn = HostFn { name: "pair", params: [.Block], result: .Some(.Block), more_results: [.Block] }
+        let p = Plugin.open(Manifest.new(std.bytes.of_str(PAIR_HOST)), [pair_fn])?
+        defer Plugin.close(move p)
+        for i in 0..15u64 {
+            let bad: Result<Vec<u8>, CallError> = try p.call_with_results("run", std.bytes.of_str("bad-$i"), { _c =>
+                // Return wrong number of results so the runtime aborts the host call cleanly.
+                [Value.Block { data: std.bytes.of_str("only-one") }]
+            })
+            assert bad is .Err(CallError.BadReply { .. })
+            let want = "good-$i"
+            let ok = p.call_with_results("run", std.bytes.of_str(want), { c =>
+                let input = match c.args[0] { .Block { data } => data.clone(), _ => [] }
+                [Value.Block { data: input }, Value.Block { data: std.bytes.of_str("extra") }]
+            })?
+            assert std.text.from_utf8_lossy(ok) == want
+        }
+    }
+}
+
+test "reset clears captured WASI streams across repeated calls" {
+    provide { Live, std.Log.Null } {
+        let m = Manifest.new(std.bytes.of_str(WASI_ECHO)).with_wasi_capture_limit(4096)
+        let p = Plugin.open(move m, [])?
+        defer Plugin.close(move p)
+        for _ in 0..10 {
+            let _ = p.call("run", [])?
+            let out = p.wasi_output()
+            assert std.text.from_utf8_lossy(out.stdout) == "ok\n"
+            assert !out.stdout_truncated && out.stderr.is_empty()
+            p.reset()
+            let empty = p.wasi_output()
+            assert empty.stdout.is_empty() && empty.stderr.is_empty()
+        }
+    }
+}

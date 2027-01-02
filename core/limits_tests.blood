@@ -155,3 +155,94 @@ test "opens and closes plug-ins in two tasks" {
         }
     }
 }
+
+priv const RECURSIVE: str = r#"(module
+  (import "extism:host/env" "input_offset" (func $in (result i64)))
+  (import "extism:host/env" "input_length" (func $len (result i64)))
+  (import "extism:host/env" "output_set" (func $out (param i64 i64)))
+  (func $rec (param $n i32) (result i32)
+    (local $a i64) (local $b i64) (local $c i64) (local $d i64)
+    (if (result i32) (i32.le_s (local.get $n) (i32.const 0))
+      (then (i32.const 0))
+      (else
+        (local.set $a (i64.extend_i32_s (local.get $n)))
+        (local.set $b (i64.add (local.get $a) (i64.const 1)))
+        (local.set $c (i64.add (local.get $b) (i64.const 1)))
+        (local.set $d (i64.add (local.get $c) (i64.const 1)))
+        (i32.add (i32.wrap_i64 (local.get $d)) (call $rec (i32.sub (local.get $n) (i32.const 1)))))))
+  (func (export "deep_3000") (result i32)
+    (drop (call $rec (i32.const 3000)))
+    (i32.const 0))
+  (func (export "echo") (result i32)
+    (call $out (call $in) (call $len))
+    (i32.const 0)))"#
+
+test "configures the Wasm stack limit and recovers after overflow" {
+    provide { Live, std.Log.Null } {
+        let default_p = Plugin.open(Manifest.new(std.bytes.of_str(RECURSIVE)), [])?
+        defer Plugin.close(move default_p)
+        let _ = default_p.call("deep_3000", [])?
+
+        let tight = EngineConfig { max_wasm_stack_bytes: .Some(65_536) }
+        let code = CompiledPlugin.new(Manifest.new(std.bytes.of_str(RECURSIVE)), tight)?
+        defer CompiledPlugin.close(move code)
+        let p = code.instantiate([])?
+        defer Plugin.close(move p)
+        let overflow: Result<Vec<u8>, CallError> = try p.call("deep_3000", [])
+        assert overflow is .Err(CallError.Trap { trap: 0, .. })
+        assert p.call_text("echo", "recovered")? == "recovered"
+    }
+}
+
+test "rejects invalid Wasm stack limits" {
+    provide { Live } {
+        for bad in [0u64, 65_535u64, 14_680_065u64] {
+            let cfg = EngineConfig { max_wasm_stack_bytes: .Some(bad) }
+            let res: Result<(), LoadError> = try {
+                let p = Plugin.open(edge(), [], cfg)?
+                Plugin.close(move p)
+            }
+            assert res is .Err(LoadError.Invalid { .. })
+        }
+    }
+}
+
+priv const LINKED_DEP_MEM: str = r#"(module
+  (memory (export "mem") 1)
+  (func (export "grow23") (result i32) (memory.grow (i32.const 23)))
+  (func (export "grow1") (result i32) (memory.grow (i32.const 1))))"#
+
+priv const LINKED_MAIN_MEM: str = r#"(module
+  (import "dep" "grow23" (func $dep_grow23 (result i32)))
+  (import "dep" "grow1" (func $dep_grow1 (result i32)))
+  (memory (export "memory") 1)
+  (func (export "grow_both") (result i32)
+    (if (i32.eq (call $dep_grow23) (i32.const -1)) (then (return (i32.const 11))))
+    (if (i32.eq (memory.grow (i32.const 23)) (i32.const -1)) (then (return (i32.const 12))))
+    (i32.const 0))
+  (func (export "dep_over") (result i32)
+    (if (result i32) (i32.eq (call $dep_grow1) (i32.const -1)) (then (i32.const 21)) (else (i32.const 0))))
+  (func (export "main_over") (result i32)
+    (if (result i32) (i32.eq (memory.grow (i32.const 1)) (i32.const -1)) (then (i32.const 22)) (else (i32.const 0)))))"#
+
+test "enforces per-memory limits and memory count across linked modules and kernel" {
+    provide { Live, std.Log.Null } {
+        let m = Manifest.new(std.bytes.of_str(LINKED_MAIN_MEM))
+            .with_module("dep", std.bytes.of_str(LINKED_DEP_MEM))
+            .with_max_pages(24)
+        // 3 memories total: kernel + dep + main. Each can grow independently to 24 pages.
+        let p = Plugin.open(m.clone(), [], EngineConfig { max_memories: .Some(3) })?
+        defer Plugin.close(move p)
+        let _ = p.call("grow_both", [])?
+        let dep_err: Result<Vec<u8>, CallError> = try p.call("dep_over", [])
+        assert dep_err is .Err(CallError.Plugin { code: 21, .. })
+        let main_err: Result<Vec<u8>, CallError> = try p.call("main_over", [])
+        assert main_err is .Err(CallError.Plugin { code: 22, .. })
+
+        // With max_memories: 2, the 3rd memory cannot be created at instantiation.
+        let capped = Plugin.open(m, [], EngineConfig { max_memories: .Some(2) })?
+        defer Plugin.close(move capped)
+        let blocked: Result<Vec<u8>, CallError> = try capped.call("grow_both", [])
+        assert blocked is .Err(CallError.Trap { .. })
+    }
+}
