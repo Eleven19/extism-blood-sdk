@@ -1,0 +1,147 @@
+/// Convert the SDK's native types to a portable report. Never instantiate the guest.
+namespace inspector
+
+priv fn types(values: [extism.WasmType]) -> Vec<str> {
+    let names: Vec<str> = []
+    for value in values {
+        names.push(match value {
+            .I32 => "i32", .I64 => "i64", .F32 => "f32", .F64 => "f64", .V128 => "v128"
+            .FuncRef => "funcref", .ExternRef => "externref", .OtherRef => "ref"
+        })
+    }
+    names
+}
+
+priv fn signature(s: extism.FunctionSignature) -> str {
+    "(${std.text.join(types(s.params), ", ")}) -> (${std.text.join(types(s.results), ", ")})"
+}
+
+priv fn finding(issue: extism.ImportIssue) -> inspection.Finding {
+    let (code, detail) = match issue.problem {
+        .Missing => ("Missing", "Supply this import in the host or a linked module.")
+        .WasiDisabled => ("WasiDisabled", "Check whether your host should enable WASI Preview 1.")
+        .Deferred => ("Deferred", "Wasmtime needs to check this import at run time.")
+        .WrongSignature { expected, provided } => ("WrongSignature", "Expected ${signature(expected)}, found ${signature(provided)}.")
+    }
+    inspection.Finding {
+        source: issue.source.clone(), module: issue.module.clone(), name: issue.name.clone(), code, detail
+    }
+}
+
+priv fn module_info(name: str, size: u64) -> inspection.Module {
+    inspection.Module { name: name.clone(), bytes: size, imports: [], exports: [] }
+}
+
+/// Raw module bytes held for an interactive session so WASI or host declarations can be rechecked.
+priv struct LoadedInputs {
+    main_bytes: Vec<u8>
+    linked: Vec<(str, Vec<u8>)>
+}
+
+priv fn build_manifest(inputs: LoadedInputs, wasi: bool) -> extism.Manifest {
+    let manifest = extism.Manifest.new(inputs.main_bytes.clone())
+    for dep in inputs.linked {
+        manifest = manifest.with_module(dep.0, dep.1.clone())
+    }
+    if wasi { manifest = manifest.with_wasi() }
+    manifest
+}
+
+/// Native inspection session that reuses compiled modules when only host declarations change.
+priv linear struct NativeSession {
+    active: bool = false
+    inputs: LoadedInputs = LoadedInputs { main_bytes: [], linked: [] }
+    wasi: bool = false
+    modules: Vec<inspection.Module> = []
+    is_plugin_auto: bool = false
+    compiled: Option<extism.CompiledPlugin> = .None
+}
+
+priv fn session_empty() -> NativeSession {
+    NativeSession {}
+}
+
+priv fn session_open(move inputs: LoadedInputs, wasi: bool) -> NativeSession
+    needs { extism.Wasmtime } fails { extism.LoadError }
+{
+    let manifest = build_manifest(inputs, wasi)
+    let modules: Vec<inspection.Module> = []
+    for dep in manifest.modules { modules.push(module_info(dep.name, dep.wasm.len())) }
+    let main = modules.len()
+    modules.push(module_info("main", manifest.wasm.len()))
+    let code = extism.CompiledPlugin.new(move manifest)?
+    errdefer extism.CompiledPlugin.close(move code)
+    let is_plugin = wasi || main > 0
+    for f in code.imported_functions()? {
+        if f.module.starts_with("extism:host/") { is_plugin = true }
+        let index = modules.find_index({ m => m.name == f.source }) ?? fail extism.LoadError.Invalid { message: "Unknown import source." }
+        modules[index].imports.push(inspection.Import {
+            module: f.module.clone(), name: f.name.clone()
+            params: types(f.signature.params), results: types(f.signature.results)
+        })
+    }
+    for f in code.exported_functions() {
+        modules[main].exports.push(inspection.Export {
+            name: f.name.clone(), params: f.params, results: f.results, callable: f.callable
+        })
+    }
+    NativeSession { active: true, inputs, wasi, modules, is_plugin_auto: is_plugin, compiled: .Some(move code) }
+}
+
+priv fn session_close(move s: NativeSession) needs { extism.Wasmtime } {
+    let NativeSession { compiled, .. } = move s
+    match move compiled {
+        .Some(code) => extism.CompiledPlugin.close(move code)
+        .None => {}
+    }
+}
+
+priv fn session_check(move s: NativeSession, requested: str, wasi: bool, blocks: [str]) -> (NativeSession, inspection.Report)
+    needs { extism.Wasmtime } fails { extism.LoadError }
+{
+    let cur = if wasi != s.wasi || s.compiled.is_none() {
+        let NativeSession { inputs, compiled, .. } = move s
+        match move compiled {
+            .Some(prev) => extism.CompiledPlugin.close(move prev)
+            .None => {}
+        }
+        session_open(move inputs, wasi)?
+    } else {
+        move s
+    }
+    errdefer session_close(move cur)
+    let is_plugin = cur.is_plugin_auto || wasi || !blocks.is_empty()
+    let mode = if requested == "auto" { if is_plugin { "extism" } else { "wasm" } } else { requested.clone() }
+    let findings: Vec<inspection.Finding> = []
+    if mode == "extism" {
+        let functions: Vec<extism.HostFn> = []
+        for name in blocks { functions.push(extism.HostFn.block(name)) }
+        if cur.compiled is .Some(code) {
+            let checked = code.check_compatibility(functions)?
+            for issue in checked.issues { findings.push(finding(issue)) }
+        }
+    }
+    let is_wasm = mode == "wasm"
+    let report = inspection.Report {
+        schemaVersion: 1
+        mode
+        wasi: if is_wasm { false } else { cur.wasi }
+        blocks: if is_wasm { [] } else { blocks.to_vec() }
+        modules: cur.modules.clone()
+        findings
+    }
+    (move cur, move report)
+}
+
+priv fn inspect(move manifest: extism.Manifest, requested: str, blocks: [str]) -> inspection.Report
+    needs { extism.Wasmtime } fails { extism.LoadError }
+{
+    let wasi = manifest.wasi
+    let linked: Vec<(str, Vec<u8>)> = []
+    for dep in manifest.modules { linked.push((dep.name.clone(), dep.wasm.clone())) }
+    let inputs = LoadedInputs { main_bytes: manifest.wasm.clone(), linked }
+    let session = session_open(move inputs, wasi)?
+    let (session, report) = session_check(move session, requested, wasi, blocks)?
+    session_close(move session)
+    report
+}

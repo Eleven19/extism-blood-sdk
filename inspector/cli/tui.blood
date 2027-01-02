@@ -1,0 +1,957 @@
+/// Interactive terminal interface for exploring an inspection report.
+namespace inspector
+
+/// Active focus pane in the TUI.
+@derive(Copy, Eq, Show)
+pub enum Pane {
+    Modules
+    Items
+    Details
+}
+
+/// Clickable UI messages emitted by mouse interactions.
+@derive(Copy, Eq, Show)
+pub enum TuiMsg {
+    SelectModule { idx: u64 }
+    SelectItem { idx: u64 }
+    SwitchPane { pane: Pane }
+    ToggleExportFormat
+    ConfirmExport
+    CloseModal
+}
+
+/// One visible entry in the Imports & Exports list of the selected module.
+@derive(Copy, Eq, Show)
+pub struct RowItem {
+    pub is_export: bool
+    pub index: u64
+    pub has_issue: bool
+}
+
+/// Pure TUI state separated from filesystem and Wasmtime I/O for deterministic tests.
+pub struct TuiState {
+    pub report: inspection.Report
+    pub imported: bool
+    pub title: str
+    pub requested_mode: str
+    pub wasi_enabled: bool
+    pub blocks: Vec<str>
+    pub pane: Pane = .Modules
+    pub module_idx: u64 = 0
+    pub item_idx: u64 = 0
+    pub items_scroll: u32 = 0
+    pub search_open: bool = false
+    pub search: tui.TextInputState
+    pub history: Vec<(u64, u64)> = []
+    pub show_help: bool = false
+    pub export_open: bool = false
+    pub export_html: bool = true
+    pub export_path: tui.TextInputState
+    pub export_error: str = ""
+    pub status: str = ""
+    pub quit: bool = false
+    pub pending_recheck: bool = false
+    pub pending_export: Option<(bool, str)> = .None
+}
+
+/// Create initial TUI state for a loaded report.
+pub fn TuiState.new(
+    move report: inspection.Report
+    imported: bool
+    title: str
+    requested_mode: str
+) -> TuiState {
+    let default_idx = if report.modules.is_empty() { 0u64 } else { report.modules.len() - 1 }
+    let wasi_enabled = report.wasi
+    let blocks = report.blocks.clone()
+    let clean_title = terminal.sanitize(title)
+    let state = TuiState {
+        report
+        imported
+        title: if clean_title.is_empty() { "inspection" } else { clean_title }
+        requested_mode: requested_mode.clone()
+        wasi_enabled
+        blocks
+        module_idx: default_idx
+        search: tui.TextInputState.single_line()
+        export_path: tui.TextInputState.single_line().with_text("inspection-report.html")
+    }
+    // Start with the first module that has a finding, if any.
+    if !state.report.findings.is_empty() {
+        let first = state.report.findings[0]
+        if inspection.find_import(state.report, first.source, first.module, first.name) is .Some((mi, ii)) {
+            state.module_idx = mi
+            state.item_idx = ii
+            state.pane = .Items
+        }
+    }
+    state
+}
+
+priv fn contains_ci(haystack: str, needle: str) -> bool {
+    if needle.is_empty() { return true }
+    std.text.ascii_lower_str(haystack).contains(std.text.ascii_lower_str(needle))
+}
+
+/// Return the filtered rows (imports followed by exports) for the currently selected module.
+pub fn TuiState.visible_rows(s: TuiState) -> Vec<RowItem> {
+    let rows: Vec<RowItem> = []
+    if s.module_idx >= s.report.modules.len() { return rows }
+    let m = s.report.modules[s.module_idx]
+    let q = s.search.text()
+    for j in 0..m.imports.len() {
+        let imp = m.imports[j]
+        if contains_ci(imp.name, q) || contains_ci(imp.module, q) || contains_ci(inspection.signature(imp), q) {
+            let issue = !inspection.findings_for_import(s.report, m.name, imp.module, imp.name).is_empty()
+            rows.push(RowItem { is_export: false, index: j, has_issue: issue })
+        }
+    }
+    for k in 0..m.exports.len() {
+        let exp = m.exports[k]
+        if contains_ci(exp.name, q) {
+            rows.push(RowItem { is_export: true, index: k, has_issue: false })
+        }
+    }
+    rows
+}
+
+priv fn TuiState.clamp_selection(mut s: TuiState) {
+    if s.report.modules.is_empty() {
+        s.module_idx = 0
+        s.item_idx = 0
+        return
+    }
+    if s.module_idx >= s.report.modules.len() {
+        s.module_idx = s.report.modules.len() - 1
+    }
+    let rows = s.visible_rows()
+    if rows.is_empty() {
+        s.item_idx = 0
+        s.items_scroll = 0
+    } else if s.item_idx >= rows.len() {
+        s.item_idx = rows.len() - 1
+    }
+}
+
+/// Replace the report after a live native re-check, keeping selection stable.
+pub fn TuiState.apply_report(mut s: TuiState, move report: inspection.Report) {
+    s.report = move report
+    s.wasi_enabled = s.report.wasi
+    s.blocks = s.report.blocks.clone()
+    s.clamp_selection()
+}
+
+priv fn TuiState.selected_row(s: TuiState) -> Option<RowItem> {
+    let rows = s.visible_rows()
+    if s.item_idx < rows.len() { .Some(rows[s.item_idx]) } else { .None }
+}
+
+priv fn TuiState.follow_selected(mut s: TuiState) {
+    if s.module_idx >= s.report.modules.len() { return }
+    let .Some(row) = s.selected_row() else { return }
+    let m = s.report.modules[s.module_idx]
+    if !row.is_export {
+        let imp = m.imports[row.index]
+        match inspection.provider_of(s.report, imp) {
+            .Module { index: target_mod, name: target_name } => {
+                // Prevent trivial self-loop
+                if target_mod == s.module_idx {
+                    s.status = "Already viewing module ${terminal.sanitize(target_name)}."
+                    return
+                }
+                s.history.push((s.module_idx, s.item_idx))
+                s.module_idx = target_mod
+                s.search.clear()
+                s.search_open = false
+                // Select the matching export in the target module if present.
+                let target_rows = s.visible_rows()
+                let found_row: u64 = 0
+                for ri in 0..target_rows.len() {
+                    if target_rows[ri].is_export && s.report.modules[target_mod].exports[target_rows[ri].index].name == imp.name {
+                        found_row = ri
+                        break
+                    }
+                }
+                s.item_idx = found_row
+                s.pane = .Items
+                s.status = "Followed provider to module ${terminal.sanitize(target_name)}."
+            }
+            p => {
+                s.pane = .Details
+                s.status = inspection.provider_label(p)
+            }
+        }
+    } else {
+        let exp = m.exports[row.index]
+        let users = inspection.consumers_of(s.report, m.name, exp.name)
+        if users.is_empty() {
+            s.pane = .Details
+            s.status = "No linked module imports this export."
+            return
+        }
+        let (target_mod, target_imp) = users[0]
+        if target_mod == s.module_idx { return }
+        s.history.push((s.module_idx, s.item_idx))
+        s.module_idx = target_mod
+        s.search.clear()
+        s.search_open = false
+        s.item_idx = target_imp
+        s.pane = .Items
+        s.status = "Jumped to consumer in ${terminal.sanitize(s.report.modules[target_mod].name)}."
+    }
+}
+
+priv fn TuiState.jump_finding(mut s: TuiState, forward: bool) {
+    if s.report.findings.is_empty() {
+        s.status = "No findings to inspect."
+        return
+    }
+    let targets: Vec<(u64, u64)> = []
+    for f in s.report.findings {
+        if inspection.find_import(s.report, f.source, f.module, f.name) is .Some(pos) {
+            targets.push(pos)
+        }
+    }
+    if targets.is_empty() { return }
+    let cur = (s.module_idx, s.item_idx)
+    let pick: u64 = if forward {
+        for i in 0..targets.len() {
+            let (mi, ii) = targets[i]
+            if mi > cur.0 || (mi == cur.0 && ii > cur.1) { break i }
+        } else { 0 }
+    } else {
+        let i = targets.len()
+        let found_idx: Option<u64> = .None
+        while i > 0 {
+            i -= 1
+            let (mi, ii) = targets[i]
+            if mi < cur.0 || (mi == cur.0 && ii < cur.1) {
+                found_idx = .Some(i)
+                break
+            }
+        }
+        found_idx ?? (targets.len() - 1)
+    }
+    let (next_mod, next_imp) = targets[pick]
+    s.history.push((s.module_idx, s.item_idx))
+    s.search.clear()
+    s.search_open = false
+    s.module_idx = next_mod
+    s.item_idx = next_imp
+    s.pane = .Items
+    s.status = "Finding ${pick + 1} of ${targets.len()}"
+}
+
+priv fn TuiState.toggle_selected_block(mut s: TuiState) {
+    if s.imported {
+        s.status = "Imported report is read-only. Re-run on the Wasm file to change declarations."
+        return
+    }
+    if s.module_idx >= s.report.modules.len() { return }
+    let .Some(row) = s.selected_row() else {
+        s.status = "Select an extism:host/user import to toggle a block declaration."
+        return
+    }
+    if row.is_export {
+        s.status = "Select an extism:host/user import to toggle a block declaration."
+        return
+    }
+    let imp = s.report.modules[s.module_idx].imports[row.index]
+    if imp.module != "extism:host/user" {
+        s.status = "Only extism:host/user imports can be declared with --block."
+        return
+    }
+    if s.blocks.find_index({ b => b == imp.name }) is .Some(pos) {
+        let next: Vec<str> = []
+        for i in 0..s.blocks.len() {
+            if i != pos { next.push(s.blocks[i].clone()) }
+        }
+        s.blocks = next
+        s.status = "Removed block declaration: ${terminal.sanitize(imp.name)}"
+    } else {
+        s.blocks.push(imp.name.clone())
+        s.status = "Added block declaration: ${terminal.sanitize(imp.name)}"
+    }
+    s.pending_recheck = true
+}
+
+priv fn TuiState.toggle_wasi(mut s: TuiState) {
+    if s.imported {
+        s.status = "Imported report is read-only. Re-run on the Wasm file to change WASI."
+        return
+    }
+    s.wasi_enabled = !s.wasi_enabled
+    s.status = if s.wasi_enabled { "WASI Preview 1 enabled." } else { "WASI Preview 1 disabled." }
+    s.pending_recheck = true
+}
+
+priv fn TuiState.open_export(mut s: TuiState) {
+    s.export_open = true
+    s.export_error = ""
+    let ext = if s.export_html { ".html" } else { ".json" }
+    s.export_path.set_text("inspection-report$ext")
+}
+
+priv fn TuiState.toggle_export_format(mut s: TuiState) {
+    s.export_html = !s.export_html
+    let cur = s.export_path.text()
+    if s.export_html && cur.ends_with(".json") {
+        let stem = std.text.strip_suffix(cur, ".json") ?? cur
+        s.export_path.set_text("$stem.html")
+    } else if !s.export_html && cur.ends_with(".html") {
+        let stem = std.text.strip_suffix(cur, ".html") ?? cur
+        s.export_path.set_text("$stem.json")
+    }
+}
+
+priv fn TuiState.confirm_export(mut s: TuiState) {
+    let path = s.export_path.text().trim()
+    if path.is_empty() {
+        s.export_error = "Enter an output file path."
+        return
+    }
+    s.export_error = ""
+    s.export_open = false
+    s.pending_export = .Some((s.export_html, path))
+}
+
+/// Apply a UI click message.
+pub fn handle_tui_msg(mut s: TuiState, move msg: TuiMsg) {
+    match move msg {
+        .SelectModule { idx } => {
+            if idx < s.report.modules.len() {
+                s.module_idx = idx
+                s.item_idx = 0
+                s.items_scroll = 0
+                s.pane = .Modules
+            }
+        }
+        .SelectItem { idx } => {
+            let rows = s.visible_rows()
+            if idx < rows.len() {
+                s.item_idx = idx
+                s.pane = .Items
+            }
+        }
+        .SwitchPane { pane } => { s.pane = pane }
+        .ToggleExportFormat => { s.toggle_export_format() }
+        .ConfirmExport => { s.confirm_export() }
+        .CloseModal => {
+            s.show_help = false
+            s.export_open = false
+            s.export_error = ""
+        }
+    }
+}
+
+/// Process a single terminal event. Returns true if the screen should redraw.
+pub fn handle_tui_event(mut s: TuiState, ev: terminal.Event) -> bool {
+    match ev {
+        .Key { code, mods, kind, .. } => {
+            if kind == terminal.KEY_RELEASE { return false }
+            let ctrl = (mods & terminal.MOD_CTRL) != 0
+            if ctrl && (code == 'c' || code == 'C') {
+                s.quit = true
+                return true
+            }
+            // Help modal
+            if s.show_help {
+                if code == terminal.KEY_ESCAPE || code == '?' || code == 'q' {
+                    s.show_help = false
+                    return true
+                }
+                return false
+            }
+            // Export modal
+            if s.export_open {
+                if code == terminal.KEY_ESCAPE {
+                    s.export_open = false
+                    s.export_error = ""
+                    return true
+                }
+                if code == terminal.KEY_TAB {
+                    s.toggle_export_format()
+                    return true
+                }
+                if code == terminal.KEY_ENTER {
+                    s.confirm_export()
+                    return true
+                }
+                let action = s.export_path.handle_key(tui.KeyEvent { code, mods, kind })
+                match action {
+                    .Submit => { s.confirm_export(); return true }
+                    .Cancel => { s.export_open = false; return true }
+                    .Changed => { s.export_error = ""; return true }
+                    .None => return false
+                }
+            }
+            // Search bar active
+            if s.search_open {
+                if code == terminal.KEY_ESCAPE {
+                    s.search_open = false
+                    s.search.clear()
+                    s.clamp_selection()
+                    return true
+                }
+                if code == terminal.KEY_ENTER {
+                    s.search_open = false
+                    s.pane = .Items
+                    return true
+                }
+                let action = s.search.handle_key(tui.KeyEvent { code, mods, kind })
+                match action {
+                    .Submit => { s.search_open = false; s.pane = .Items; return true }
+                    .Cancel => { s.search_open = false; s.search.clear(); s.clamp_selection(); return true }
+                    .Changed => { s.item_idx = 0; s.items_scroll = 0; s.clamp_selection(); return true }
+                    .None => return false
+                }
+            }
+            // Normal navigation keys
+            if code == 'q' {
+                s.quit = true
+                return true
+            }
+            if code == '?' {
+                s.show_help = true
+                return true
+            }
+            if code == '/' {
+                s.search_open = true
+                return true
+            }
+            if code == 'e' {
+                s.open_export()
+                return true
+            }
+            if code == 'n' {
+                s.jump_finding(true)
+                return true
+            }
+            if code == 'N' {
+                s.jump_finding(false)
+                return true
+            }
+            if code == 'b' {
+                s.toggle_selected_block()
+                return true
+            }
+            if code == 'w' {
+                s.toggle_wasi()
+                return true
+            }
+            if code == '1' { s.pane = .Modules; return true }
+            if code == '2' { s.pane = .Items; return true }
+            if code == '3' { s.pane = .Details; return true }
+            if code == terminal.KEY_TAB {
+                let back = (mods & terminal.MOD_SHIFT) != 0
+                s.pane = match (s.pane, back) {
+                    (.Modules, false) => .Items
+                    (.Items, false) => .Details
+                    (.Details, false) => .Modules
+                    (.Modules, true) => .Details
+                    (.Items, true) => .Modules
+                    (.Details, true) => .Items
+                }
+                return true
+            }
+            if code == terminal.KEY_ESCAPE {
+                if !s.search.is_empty() {
+                    s.search.clear()
+                    s.clamp_selection()
+                    s.status = "Cleared search filter."
+                    return true
+                }
+                if !s.history.is_empty() {
+                    let last = s.history.len() - 1
+                    let (prev_mod, prev_item) = s.history[last]
+                    s.history.truncate(last)
+                    s.module_idx = prev_mod
+                    s.item_idx = prev_item
+                    s.pane = .Items
+                    s.clamp_selection()
+                    s.status = "Returned to previous selection."
+                    return true
+                }
+                return false
+            }
+            if code == terminal.KEY_ENTER {
+                if s.pane == .Modules {
+                    s.pane = .Items
+                } else {
+                    s.follow_selected()
+                }
+                return true
+            }
+            if code == terminal.KEY_UP || code == 'k' {
+                if s.pane == .Modules {
+                    if s.module_idx > 0 {
+                        s.module_idx -= 1
+                        s.item_idx = 0
+                        s.items_scroll = 0
+                    }
+                } else if s.item_idx > 0 {
+                    s.item_idx -= 1
+                }
+                return true
+            }
+            if code == terminal.KEY_DOWN || code == 'j' {
+                if s.pane == .Modules {
+                    if s.module_idx + 1 < s.report.modules.len() {
+                        s.module_idx += 1
+                        s.item_idx = 0
+                        s.items_scroll = 0
+                    }
+                } else {
+                    let rows = s.visible_rows()
+                    if s.item_idx + 1 < rows.len() { s.item_idx += 1 }
+                }
+                return true
+            }
+            if code == terminal.KEY_LEFT || code == 'h' {
+                s.pane = match s.pane {
+                    .Details => .Items
+                    .Items => .Modules
+                    .Modules => .Modules
+                }
+                return true
+            }
+            if code == terminal.KEY_RIGHT || code == 'l' {
+                s.pane = match s.pane {
+                    .Modules => .Items
+                    .Items => .Details
+                    .Details => .Details
+                }
+                return true
+            }
+            false
+        }
+        .Resize { .. } => true
+        _ => false
+    }
+}
+
+priv fn draw_modules_pane(s: TuiState, mut v: tui.View<TuiMsg>, focused: bool, width: tui.Sizing) {
+    let th = v.theme()
+    let border_col = if focused { th.border_focus } else { th.border }
+    v.col_keyed("modules-pane", tui.Box {
+        width, height: .Fill, border: .Rounded, border_color: border_col, padding: tui.Insets.xy(1, 0), gap: 0
+    }) { mut v =>
+        v.text("Modules", tui.TextOptions { foreground: th.title.foreground, bold: true })
+        v.divider(tui.DividerOptions { foreground: th.border })
+        v.scroll("modules-scroll", tui.Scroll { width: .Fill, height: .Fill, scrollbar: true }) { mut v =>
+            for i in 0..s.report.modules.len() {
+                let m = s.report.modules[i]
+                let selected = i == s.module_idx
+                let issues = inspection.findings_for_module(s.report, m.name)
+                let marker = if selected { "> " } else { "  " }
+                let role = if m.name == "main" { " (main)" } else { "" }
+                let badge = if issues > 0 { " [$issues!]" } else { "" }
+                let bg = if selected { th.selected } else { ui.tokens.PackedColor.default() }
+                let fg = if issues > 0 { th.danger.foreground } else if selected { th.accent.foreground } else { th.text.foreground }
+                v.indexed(i) { mut v =>
+                    v.box(tui.Box { width: .Fill, background: bg }) { mut v =>
+                        v.text_untrusted("$marker${m.name}$role$badge", tui.TextOptions { foreground: fg, bold: selected })
+                        v.on_click(TuiMsg.SelectModule { idx: i })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_items_pane(s: TuiState, mut v: tui.View<TuiMsg>, focused: bool, width: tui.Sizing) {
+    let th = v.theme()
+    let border_col = if focused { th.border_focus } else { th.border }
+    let rows = s.visible_rows()
+    let mod_name = if s.module_idx < s.report.modules.len() { s.report.modules[s.module_idx].name.clone() } else { "" }
+    v.col_keyed("items-pane", tui.Box {
+        width, height: .Fill, border: .Rounded, border_color: border_col, padding: tui.Insets.xy(1, 0), gap: 0
+    }) { mut v =>
+        v.row(tui.Box { width: .Fill, justify: .SpaceBetween }) { mut v =>
+            v.text_untrusted("Imports & Exports · $mod_name", tui.TextOptions { foreground: th.title.foreground, bold: true })
+            v.text("${rows.len()} shown", tui.TextOptions { foreground: th.quiet.foreground })
+        }
+        v.divider(tui.DividerOptions { foreground: th.border })
+        if rows.is_empty() {
+            v.text("No matching imports or exports.", tui.TextOptions { foreground: th.quiet.foreground })
+        } else if s.module_idx < s.report.modules.len() {
+            let module = s.report.modules[s.module_idx]
+            let scroll_y: u32 = if s.item_idx > 4 { (s.item_idx - 4).to_u32() } else { 0u32 }
+            v.scroll("items-scroll", tui.Scroll { width: .Fill, height: .Fill, offset_y: scroll_y, scrollbar: true }) { mut v =>
+                let saw_import_hdr = false
+                let saw_export_hdr = false
+                for ri in 0..rows.len() {
+                    let row = rows[ri]
+                    if !row.is_export && !saw_import_hdr {
+                        saw_import_hdr = true
+                        v.text("Imports", tui.TextOptions { foreground: th.quiet.foreground, bold: true })
+                    }
+                    if row.is_export && !saw_export_hdr {
+                        saw_export_hdr = true
+                        v.text("Exports", tui.TextOptions { foreground: th.quiet.foreground, bold: true })
+                    }
+                    let selected = ri == s.item_idx
+                    let bg = if selected { th.selected } else { ui.tokens.PackedColor.default() }
+                    let cursor = if selected { "> " } else { "  " }
+                    if !row.is_export {
+                        let imp = module.imports[row.index]
+                        let mark = if row.has_issue { "! " } else if s.report.mode == "wasm" { "· " } else { "ok " }
+                        let fg = if row.has_issue { th.danger.foreground } else if selected { th.accent.foreground } else { th.text.foreground }
+                        v.indexed(ri) { mut v =>
+                            v.box(tui.Box { width: .Fill, background: bg }) { mut v =>
+                                v.text_untrusted("$cursor$mark${imp.module}  ${imp.name}", tui.TextOptions { foreground: fg, bold: selected })
+                                v.on_click(TuiMsg.SelectItem { idx: ri })
+                            }
+                        }
+                    } else {
+                        let exp = module.exports[row.index]
+                        let tag = if s.report.mode == "wasm" {
+                            "(${exp.params}p -> ${exp.results}r)"
+                        } else if exp.callable {
+                            "callable"
+                        } else {
+                            "non-entry"
+                        }
+                        let fg = if selected { th.accent.foreground } else { th.text.foreground }
+                        v.indexed(ri) { mut v =>
+                            v.box(tui.Box { width: .Fill, background: bg }) { mut v =>
+                                v.text_untrusted("$cursor  ${exp.name}  $tag", tui.TextOptions { foreground: fg, bold: selected })
+                                v.on_click(TuiMsg.SelectItem { idx: ri })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_details_pane(s: TuiState, mut v: tui.View<TuiMsg>, focused: bool, width: tui.Sizing) {
+    let th = v.theme()
+    let border_col = if focused { th.border_focus } else { th.border }
+    v.col_keyed("details-pane", tui.Box {
+        width, height: .Fill, border: .Rounded, border_color: border_col, padding: tui.Insets.xy(1, 0), gap: 0
+    }) { mut v =>
+        v.text("Details", tui.TextOptions { foreground: th.title.foreground, bold: true })
+        v.divider(tui.DividerOptions { foreground: th.border })
+        if s.module_idx >= s.report.modules.len() {
+            v.text("No module selected.", tui.TextOptions { foreground: th.quiet.foreground })
+        } else {
+            let m = s.report.modules[s.module_idx]
+            match s.selected_row() {
+                .None => {
+                    v.text_untrusted("Module: ${m.name}", tui.TextOptions { bold: true })
+                    v.text("Size: ${m.bytes} bytes", tui.TextOptions { foreground: th.quiet.foreground })
+                    v.text("Imports: ${m.imports.len()} · Exports: ${m.exports.len()}", tui.TextOptions { foreground: th.quiet.foreground })
+                }
+                .Some(row) => if !row.is_export {
+                    let imp = m.imports[row.index]
+                    let findings = inspection.findings_for_import(s.report, m.name, imp.module, imp.name)
+                    let prov = inspection.provider_of(s.report, imp)
+                    if findings.is_empty() {
+                        let status_text = if s.report.mode == "wasm" { "Inventory item (host unchecked)" } else { "Matched" }
+                        let status_fg = if s.report.mode == "wasm" { th.quiet.foreground } else { th.ok.foreground }
+                        v.text(status_text, tui.TextOptions { foreground: status_fg, bold: true })
+                    } else {
+                        for f in findings {
+                            v.text_untrusted("Issue: ${f.code}", tui.TextOptions { foreground: th.danger.foreground, bold: true })
+                            v.text_untrusted(f.detail, tui.TextOptions { wrap: true })
+                        }
+                    }
+                    v.text("", tui.TextOptions {})
+                    v.text_untrusted("Required by: ${m.name}", tui.TextOptions { foreground: th.quiet.foreground })
+                    v.text_untrusted("Namespace:   ${imp.module}", tui.TextOptions {})
+                    v.text_untrusted("Function:    ${imp.name}", tui.TextOptions { bold: true })
+                    v.text_untrusted("Signature:   ${inspection.signature(imp)}", tui.TextOptions { foreground: th.accent.foreground })
+                    v.text_untrusted("Provider:    ${inspection.provider_label(prov)}", tui.TextOptions { wrap: true })
+                    if prov is .Module { name, .. } {
+                        v.text_untrusted("Press Enter to jump to module $name.", tui.TextOptions { foreground: th.link.foreground, wrap: true })
+                    }
+                    if inspection.is_block_candidate(imp) {
+                        v.text("", tui.TextOptions {})
+                        v.text("Block guidance:", tui.TextOptions { foreground: th.warn.foreground, bold: true })
+                        v.text("Declare a block function only if the contract uses Extism memory offsets.", tui.TextOptions { wrap: true })
+                        if !s.imported {
+                            let declared = s.blocks.contains(imp.name)
+                            let hint = if declared { "Press b to remove --block declaration." } else { "Press b to declare --block for this check." }
+                            v.text(hint, tui.TextOptions { foreground: th.link.foreground, wrap: true })
+                        }
+                    }
+                } else {
+                    let exp = m.exports[row.index]
+                    v.text_untrusted("Export: ${exp.name}", tui.TextOptions { bold: true })
+                    v.text_untrusted("Module: ${m.name}", tui.TextOptions { foreground: th.quiet.foreground })
+                    v.text("Parameters: ${exp.params} · Results: ${exp.results}", tui.TextOptions {})
+                    if s.report.mode == "extism" && m.name == "main" {
+                        let entry = if exp.callable { "Callable Extism entry point" } else { "Incompatible Extism entry point" }
+                        let fg = if exp.callable { th.ok.foreground } else { th.warn.foreground }
+                        v.text(entry, tui.TextOptions { foreground: fg, bold: true })
+                    }
+                    let users = inspection.consumers_of(s.report, m.name, exp.name)
+                    if !users.is_empty() {
+                        v.text("", tui.TextOptions {})
+                        v.text("Used by (${users.len()}):", tui.TextOptions { bold: true })
+                        for (ci, _) in users {
+                            v.text_untrusted("  - ${s.report.modules[ci].name}", tui.TextOptions { foreground: th.link.foreground })
+                        }
+                        v.text("Press Enter to jump to first consumer.", tui.TextOptions { foreground: th.quiet.foreground, wrap: true })
+                    }
+                }
+            }
+            v.text("", tui.TextOptions {})
+            v.divider(tui.DividerOptions { foreground: th.border })
+            let wasi_lbl = if s.report.wasi { "on" } else { "off" }
+            v.text("Mode: ${s.report.mode} · WASI: $wasi_lbl · Blocks: ${s.report.blocks.len()}", tui.TextOptions { foreground: th.quiet.foreground, wrap: true })
+            if s.imported {
+                v.text("Source: Imported JSON (checks not repeated)", tui.TextOptions { foreground: th.warn.foreground, wrap: true })
+            }
+        }
+    }
+}
+
+/// Render the full TUI frame. Repeatable and side-effect free.
+pub fn draw_tui(mut s: TuiState, mut v: tui.View<TuiMsg>) {
+    let th = v.theme()
+    let cols = v.width()
+    let (mods, imps, exps, finds) = inspection.counts(s.report)
+    let issue_word = if finds == 1 { "issue" } else { "issues" }
+    let summary_fg = if finds > 0 { th.danger.foreground } else if s.report.mode == "wasm" { th.quiet.foreground } else { th.ok.foreground }
+
+    v.col(tui.Box { width: .Fill, height: .Fill, background: th.base }) { mut v =>
+        // Top header bar
+        v.row(tui.Box { width: .Fill, background: th.raised, padding: tui.Insets.xy(1, 0), justify: .SpaceBetween }) { mut v =>
+            let src_tag = if s.imported { " [imported]" } else { "" }
+            v.text_untrusted("${s.title}$src_tag", tui.TextOptions { foreground: th.title.foreground, bold: true })
+            v.text("$mods mod · $imps imp · $exps exp · $finds $issue_word", tui.TextOptions { foreground: summary_fg, bold: finds > 0 })
+        }
+
+        // Optional search bar
+        if s.search_open || !s.search.is_empty() {
+            v.row(tui.Box { width: .Fill, background: th.sunken, padding: tui.Insets.xy(1, 0), gap: 1 }) { mut v =>
+                v.text("Filter:", tui.TextOptions { foreground: th.accent.foreground, bold: true })
+                if s.search_open {
+                    tui.text_input(mut v, "search-input", mut s.search, "type name or namespace...", tui.TextInputOptions {
+                        foreground: th.text.foreground, placeholder_color: th.quiet.foreground, width: .Fill
+                    })
+                } else {
+                    v.text_untrusted(s.search.text(), tui.TextOptions { foreground: th.text.foreground })
+                    v.text("(Esc to clear)", tui.TextOptions { foreground: th.quiet.foreground })
+                }
+            }
+        }
+
+        // Narrow window pane selector bar
+        if cols < 72 {
+            v.row(tui.Box { width: .Fill, background: th.sunken, padding: tui.Insets.xy(1, 0), gap: 2 }) { mut v =>
+                let m_fg = if s.pane == .Modules { th.accent.foreground } else { th.quiet.foreground }
+                let i_fg = if s.pane == .Items { th.accent.foreground } else { th.quiet.foreground }
+                let d_fg = if s.pane == .Details { th.accent.foreground } else { th.quiet.foreground }
+                v.box(tui.Box {}) { mut v =>
+                    v.text("[1] Modules", tui.TextOptions { foreground: m_fg, bold: s.pane == .Modules })
+                    v.on_click(TuiMsg.SwitchPane { pane: .Modules })
+                }
+                v.box(tui.Box {}) { mut v =>
+                    v.text("[2] Items", tui.TextOptions { foreground: i_fg, bold: s.pane == .Items })
+                    v.on_click(TuiMsg.SwitchPane { pane: .Items })
+                }
+                v.box(tui.Box {}) { mut v =>
+                    v.text("[3] Details", tui.TextOptions { foreground: d_fg, bold: s.pane == .Details })
+                    v.on_click(TuiMsg.SwitchPane { pane: .Details })
+                }
+            }
+        }
+
+        // Main content area: responsive 3-pane, 2-pane, or 1-pane layout
+        if cols >= 96 {
+            v.row(tui.Box { width: .Fill, height: .Fill, gap: 1, padding: tui.Insets.xy(1, 0) }) { mut v =>
+                draw_modules_pane(s, mut v, s.pane == .Modules, .Fixed { cells: 22 })
+                draw_items_pane(s, mut v, s.pane == .Items, .FillWeight { weight: 5 })
+                draw_details_pane(s, mut v, s.pane == .Details, .FillWeight { weight: 4 })
+            }
+        } else if cols >= 72 {
+            v.row(tui.Box { width: .Fill, height: .Fill, gap: 1, padding: tui.Insets.xy(1, 0) }) { mut v =>
+                v.col(tui.Box { width: .FillWeight { weight: 5 }, height: .Fill, gap: 0 }) { mut v =>
+                    draw_modules_pane(s, mut v, s.pane == .Modules, .Fill)
+                    draw_items_pane(s, mut v, s.pane == .Items, .Fill)
+                }
+                draw_details_pane(s, mut v, s.pane == .Details, .FillWeight { weight: 4 })
+            }
+        } else {
+            v.box(tui.Box { width: .Fill, height: .Fill, padding: tui.Insets.xy(1, 0) }) { mut v =>
+                match s.pane {
+                    .Modules => draw_modules_pane(s, mut v, true, .Fill)
+                    .Items => draw_items_pane(s, mut v, true, .Fill)
+                    .Details => draw_details_pane(s, mut v, true, .Fill)
+                }
+            }
+        }
+
+        // Status / key hints footer
+        if !s.status.is_empty() {
+            v.box(tui.Box { width: .Fill, background: th.sunken, padding: tui.Insets.xy(1, 0) }) { mut v =>
+                v.text_untrusted(s.status, tui.TextOptions { foreground: th.accent.foreground })
+            }
+        }
+        v.row(tui.Box { width: .Fill, background: th.raised, padding: tui.Insets.xy(1, 0), gap: 2 }) { mut v =>
+            v.text("/ Search", tui.TextOptions { foreground: th.quiet.foreground })
+            v.text("Tab Pane", tui.TextOptions { foreground: th.quiet.foreground })
+            v.text("Enter Follow", tui.TextOptions { foreground: th.quiet.foreground })
+            v.text("n Issue", tui.TextOptions { foreground: th.quiet.foreground })
+            if cols >= 76 {
+                v.text("e Export", tui.TextOptions { foreground: th.quiet.foreground })
+                if !s.imported {
+                    v.text("b Block  w WASI", tui.TextOptions { foreground: th.quiet.foreground })
+                }
+            }
+            v.text("? Help", tui.TextOptions { foreground: th.quiet.foreground })
+            v.text("q Quit", tui.TextOptions { foreground: th.quiet.foreground })
+        }
+    }
+
+    // Export modal overlay
+    if s.export_open {
+        let ov_w: u16 = if cols > 58 { 54 } else if cols > 28 { cols - 4 } else { 24 }
+        v.overlay("export-modal", tui.Overlay {
+            width: .Fixed { cells: ov_w }, height: .Hug, border: .Rounded, border_color: th.border_focus
+            background: th.overlay, padding: tui.Insets.all(1), gap: 1, anchor: .Center, backdrop: true
+        }) { mut v =>
+            v.text("Export full report", tui.TextOptions { foreground: th.title.foreground, bold: true })
+            let fmt = if s.export_html { "[HTML standalone]  JSON" } else { "HTML standalone  [JSON]" }
+            v.text("Format (Tab to switch): $fmt", tui.TextOptions { foreground: th.accent.foreground })
+            v.text("File path:", tui.TextOptions { foreground: th.quiet.foreground })
+            tui.text_input(mut v, "export-path", mut s.export_path, "report.html", tui.TextInputOptions {
+                foreground: th.text.foreground, background: th.sunken, border: .Single, border_color: th.border_focus, width: .Fill
+            })
+            if !s.export_error.is_empty() {
+                v.text_untrusted(s.export_error, tui.TextOptions { foreground: th.danger.foreground, wrap: true })
+            }
+            v.text("Exports the complete report regardless of active search.", tui.TextOptions { foreground: th.quiet.foreground, wrap: true })
+            v.text("Enter Save · Tab Format · Esc Cancel", tui.TextOptions { foreground: th.quiet.foreground })
+        }
+    }
+
+    // Help modal overlay
+    if s.show_help {
+        let ov_w: u16 = if cols > 62 { 58 } else if cols > 28 { cols - 4 } else { 24 }
+        v.overlay("help-modal", tui.Overlay {
+            width: .Fixed { cells: ov_w }, height: .Hug, border: .Rounded, border_color: th.border_focus
+            background: th.overlay, padding: tui.Insets.all(1), gap: 0, anchor: .Center, backdrop: true
+        }) { mut v =>
+            v.text("Extism Inspector — Keyboard Help", tui.TextOptions { foreground: th.title.foreground, bold: true })
+            v.divider(tui.DividerOptions { foreground: th.border })
+            v.text("Up/Down, j/k   Move selection", tui.TextOptions {})
+            v.text("Tab, 1/2/3     Switch pane (Modules / Items / Details)", tui.TextOptions {})
+            v.text("Enter          Follow import provider or export consumer", tui.TextOptions {})
+            v.text("Esc            Clear filter or navigate back", tui.TextOptions {})
+            v.text("/              Filter imports and exports", tui.TextOptions {})
+            v.text("n / N          Jump to next / previous issue", tui.TextOptions {})
+            v.text("b              Toggle --block for selected host import", tui.TextOptions {})
+            v.text("w              Toggle WASI Preview 1 declaration", tui.TextOptions {})
+            v.text("e              Export standalone HTML or JSON report", tui.TextOptions {})
+            v.text("q, Ctrl+C      Quit", tui.TextOptions {})
+            v.text("", tui.TextOptions {})
+            v.text("Press Esc or ? to close.", tui.TextOptions { foreground: th.quiet.foreground })
+        }
+    }
+}
+
+/// Run the live interactive terminal session. Always restores terminal state on return.
+priv fn run_tui_session(
+    mut state: TuiState
+    move session: NativeSession
+    input_paths: [str]
+) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, extism.Wasmtime, terminal.HostSys, std.os.Libc, std.os.ExitCleanup }
+{
+    defer session_close(move session)
+    let cfg = tui.RunConfig { title: "extism-blood inspect" }
+    let host = tui.open_host(cfg)
+    if !host.is_tty() {
+        let _ = terminal.Host.close(move host)
+        std.sys.Stdio.eprintln("Interactive TUI requires a terminal.")
+        return 2
+    }
+    defer { let _ = terminal.Host.close(move host) }
+
+    let ws = host.size()
+    let cols: u16 = if ws.ws_col > 0 { ws.ws_col } else { 80 }
+    let rows: u16 = if ws.ws_row > 0 { ws.ws_row } else { 24 }
+    let caps = terminal.caps_from_env()
+    let rt = tui.Runtime.new<TuiMsg>(cols, rows, ui.tokens.Theme.Dark, caps, cfg)
+
+    let scratch: Vec<u8> = []
+    for _ in 0..4096u64 { scratch.push(0u8) }
+    let events: Vec<terminal.Event> = []
+
+    while !state.quit {
+        let now = host.now()
+        let _ = rt.render(now, { mut v => draw_tui(mut state, mut v) })
+        let _ = rt.flush(mut host)
+
+        let deadline = rt.keys.wait_deadline(now + 100_000_000u64)
+        let n = host.read(deadline, mut scratch)
+        if n > 0 {
+            let count = n.to_u64()
+            events.clear()
+            rt.step_host_bytes(scratch.view_of()[0..count], host.last_read_was_report(), host.now(), mut events)
+            for ev in events {
+                if ev is .Resize { .. } { rt.note_host_size(host.size()) }
+                if rt.route_event(ev) is .Some(msg_ix) {
+                    if rt.msg_at(msg_ix) is .Some(msg) { handle_tui_msg(mut state, move msg) }
+                }
+                let _ = handle_tui_event(mut state, ev)
+            }
+        }
+        // Apply pending native re-check (reuses compiled plug-in when WASI is unchanged)
+        if state.pending_recheck {
+            state.pending_recheck = false
+            if session.active {
+                match try session_check(move session, state.requested_mode, state.wasi_enabled, state.blocks) {
+                    .Ok((next_session, updated)) => {
+                        session = move next_session
+                        state.apply_report(move updated)
+                    }
+                    .Err(_) => {
+                        session = session_empty()
+                        state.status = "Recheck failed for current declarations."
+                    }
+                }
+            }
+        }
+        // Apply pending report export
+        if state.pending_export.take() is .Some((is_html, path)) {
+            let write_result: Result<str, str> = try_export(state.report, state.imported, is_html, path, input_paths)
+            match write_result {
+                .Ok(msg) => { state.status = msg }
+                .Err(err) => {
+                    state.export_open = true
+                    state.export_error = err
+                }
+            }
+        }
+    }
+    if state.report.findings.is_empty() { 0 } else { 1 }
+}
+
+priv fn try_export(
+    report: inspection.Report
+    imported: bool
+    is_html: bool
+    path: str
+    input_paths: [str]
+) -> Result<str, str> needs { std.sys.Fs } {
+    for src in input_paths {
+        let ok = distinct(path, src) catch { _ => return .Err("Cannot verify destination path.") }
+        if !ok { return .Err("Choose a separate file that is not an input file.") }
+    }
+    let body = if is_html {
+        inspection.document(report, imported)
+    } else {
+        "${std.json.encode(report)}\n"
+    }
+    std.sys.Fs.write_atomic(path, body) catch {
+        std.sys.IoError { kind, .. } => return .Err("Write failed: ${kind.message()}")
+    }
+    let kind_name = if is_html { "HTML" } else { "JSON" }
+    .Ok("Exported $kind_name report to ${terminal.sanitize(path)}")
+}

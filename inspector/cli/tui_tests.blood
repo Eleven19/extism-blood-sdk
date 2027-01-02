@@ -1,0 +1,119 @@
+/// Deterministic TUI tests covering layout, navigation, search, resize, safety and export.
+namespace inspector
+
+priv fn press_char(mut s: TuiState, ch: u32) {
+    let _ = handle_tui_event(mut s, terminal.Event.Key { code: ch, mods: 0, kind: terminal.KEY_PRESS })
+}
+
+priv fn press_key(mut s: TuiState, code: u32, mods: u8 = 0) {
+    let _ = handle_tui_event(mut s, terminal.Event.Key { code, mods, kind: terminal.KEY_PRESS })
+}
+
+test "renders ticket example across wide, medium and narrow viewports with clean layout" {
+    let state = TuiState.new(inspection.sample_ticket(false), false, "ticket.wat", "auto")
+    let app = tui.TestApp.new<TuiMsg>(110, 28)
+    let _ = app.draw({ mut v => draw_tui(mut state, mut v) })
+    assert app.contains("ticket.wat")
+    assert app.contains("stamp")
+    assert app.contains("input_offset")
+    assert app.contains("Missing")
+    assert tui.lint_layout(app.rt.view.decl, app.rt.laid).is_empty()
+
+    // Medium viewport (2 columns)
+    app.resize(80, 24)
+    let _ = app.draw({ mut v => draw_tui(mut state, mut v) })
+    assert app.contains("Modules") && app.contains("Details")
+    assert tui.lint_layout(app.rt.view.decl, app.rt.laid).is_empty()
+
+    // Narrow viewport (1 pane at a time)
+    app.resize(54, 20)
+    let _ = app.draw({ mut v => draw_tui(mut state, mut v) })
+    assert app.contains("[1] Modules") && app.contains("[2] Items") && app.contains("[3] Details")
+    assert tui.lint_layout(app.rt.view.decl, app.rt.laid).is_empty()
+}
+
+test "follows linked provider on Enter and returns to the same row on Esc" {
+    let state = TuiState.new(inspection.sample_calculator(), false, "calculator.json", "auto")
+    // Calculator has [math, main], starts on main (index 1)
+    assert state.module_idx == 1
+    state.pane = .Items
+    state.item_idx = 0
+    // Row 0 in main is import math.add
+    press_key(mut state, terminal.KEY_ENTER)
+    assert state.module_idx == 0
+    assert state.report.modules[state.module_idx].name == "math"
+
+    // Pressing Esc pops history back to main row 0
+    press_key(mut state, terminal.KEY_ESCAPE)
+    assert state.module_idx == 1 && state.item_idx == 0
+}
+
+test "filters items with search, jumps to findings, and toggles block declarations" {
+    let state = TuiState.new(inspection.sample_ticket(false), false, "ticket.wat", "auto")
+    // Search for "check"
+    press_char(mut state, '/')
+    assert state.search_open
+    let query: Vec<u32> = ['c', 'h', 'e', 'c', 'k']
+    for ch in query { press_char(mut state, ch) }
+    press_key(mut state, terminal.KEY_ENTER)
+    assert !state.search_open
+    let filtered = state.visible_rows()
+    assert filtered.len() == 1 && filtered[0].is_export
+
+    // Esc clears filter
+    press_key(mut state, terminal.KEY_ESCAPE)
+    assert state.visible_rows().len() == 3
+
+    // n jumps to finding (stamp import at row 0)
+    state.item_idx = 2
+    press_char(mut state, 'n')
+    assert state.item_idx == 0
+
+    // b toggles block declaration for stamp
+    press_char(mut state, 'b')
+    assert state.pending_recheck && state.blocks == ["stamp"]
+}
+
+test "opens export modal, switches format, and preserves full report path" {
+    let state = TuiState.new(inspection.sample_ticket(false), false, "ticket.wat", "auto")
+    press_char(mut state, 'e')
+    assert state.export_open && state.export_html
+    let app = tui.TestApp.new<TuiMsg>(100, 28)
+    let _ = app.draw({ mut v => draw_tui(mut state, mut v) })
+    assert app.contains("Export full report") && app.contains("[HTML standalone]")
+
+    // Tab switches to JSON
+    press_key(mut state, terminal.KEY_TAB)
+    assert !state.export_html && state.export_path.text().ends_with(".json")
+
+    // Enter confirms export
+    press_key(mut state, terminal.KEY_ENTER)
+    assert !state.export_open
+    assert state.pending_export == Option.Some((false, "inspection-report.json"))
+}
+
+test "sanitizes unsafe ANSI control sequences in guest names and imported findings" {
+    let hostile = inspection.Report {
+        schemaVersion: 1, mode: "extism", wasi: false, blocks: []
+        modules: [inspection.Module {
+            name: "main", bytes: 16, exports: []
+            imports: [inspection.Import {
+                module: "extism:host/user", name: "\x1b[31mevil\x1b[0m\nnext", params: ["i64"], results: ["i64"]
+            }]
+        }]
+        findings: [inspection.Finding {
+            source: "main", module: "extism:host/user", name: "\x1b[31mevil\x1b[0m\nnext"
+            code: "Missing", detail: "\x1b]0;pwned\x07details"
+        }]
+    }
+    let state = TuiState.new(move hostile, true, "\x1b[2Jbad.wasm", "auto")
+    // Imported reports must reject live block/WASI toggles
+    press_char(mut state, 'w')
+    assert !state.pending_recheck && state.status.contains("read-only")
+
+    let app = tui.TestApp.new<TuiMsg>(100, 26)
+    let _ = app.draw({ mut v => draw_tui(mut state, mut v) })
+    let text = app.text()
+    assert !text.contains("\x1b") && !text.contains("\x07")
+    assert text.contains("Imported JSON")
+}

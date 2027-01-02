@@ -35,6 +35,7 @@ pub fn sections() -> Vec<Section> {
         Section { title: "Guides", pages: [
             Page { slug: "calls", title: "Calls and failures", summary: "Send text, JSON or bytes, and handle each way to fail." }
             Page { slug: "inspection", title: "Inspect a plug-in", summary: "Find missing functions and check signatures before you run a guest." }
+            Page { slug: "inspector", title: "Interactive inspector", summary: "Inspect local Wasm files, manifests and saved JSON reports in your browser." }
             Page { slug: "manifest", title: "Manifest, config and variables", summary: "Link modules, enable WASI, and give settings to the plug-in." }
             Page { slug: "wasi", title: "Run a WASI command", summary: "Build a Blood guest and host, read a name, and save a boarding pass with WASI Preview 1." }
             Page { slug: "wasi-streams", title: "Run a WASI reactor", summary: "Pass arguments, environment variables and input bytes. Capture both output streams and reset the guest." }
@@ -77,6 +78,8 @@ priv fn static_files() -> Vec<(str, str)> {
     [
         ("style.css", "text/css; charset=utf-8")
         ("copy.js", "text/javascript; charset=utf-8")
+        ("inspector.js", "text/javascript; charset=utf-8")
+        ("inspector-worker.js", "text/javascript; charset=utf-8")
         ("icon.svg", "image/svg+xml")
         ("next.woff2", "font/woff2")
         ("next-italic.woff2", "font/woff2")
@@ -89,10 +92,10 @@ priv fn static_files() -> Vec<(str, str)> {
 ///
 /// `base` is the path of the site on its server, such as `/extism-blood-sdk`, or nothing.
 pub fn site_files(root: str, base: str) -> Vec<File> needs { std.sys.Fs } fails { Broken } {
-    let files: Vec<File> = []
-    files.push(html_file("index.html", home_page(root, base)?))
-    files.push(html_file("404.html", missing_page(base)))
     let version = field_of("core/package.blood", "version", root)?
+    let files: Vec<File> = []
+    files.push(html_file("index.html", home_page(root, base, version)?))
+    files.push(html_file("404.html", missing_page(base, version)))
     let pages: Vec<Page> = []
     for section in sections() { for page in section.pages { pages.push(page.clone()) } }
     let pictures = read_pictures(root)?
@@ -105,11 +108,15 @@ pub fn site_files(root: str, base: str) -> Vec<File> needs { std.sys.Fs } fails 
             path: "${page.slug}/index.html.md", media_type: "text/markdown; charset=utf-8"
             bytes: std.bytes.of_str(markdown_page(markdown))
         })
+        if page.slug == "inspector" {
+            files.push(html_file("${page.slug}/index.html", inspector_page(page, base, version)))
+            continue
+        }
         let body = render(markdown, base)
         body.html = pictures.place(body.html, page.slug, mut used)?
         let before: Option<Page> = if i > 0 { Option.Some(pages[i - 1].clone()) } else { .None }
         let after: Option<Page> = if i + 1 < pages.len() { Option.Some(pages[i + 1].clone()) } else { .None }
-        files.push(html_file("${page.slug}/index.html", guide_page(page, body, before, after, base)))
+        files.push(html_file("${page.slug}/index.html", guide_page(page, body, before, after, base, version)))
     }
     check_used(pictures, used)?
     files.push(File {

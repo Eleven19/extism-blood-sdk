@@ -1,0 +1,6 @@
+/// Portable data and rendering for the plug-in inspector.
+Package {
+    name: "inspection"
+    caps: []
+    deps: [Dep { name: "html", source: .Blood }]
+}

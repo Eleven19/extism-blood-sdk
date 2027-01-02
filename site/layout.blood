@@ -7,13 +7,25 @@ priv struct Meta {
     priv summary: str
     /// The slug of the page, or nothing if it is not in the navigation.
     priv slug: str = ""
+    /// Optional page-specific ES module script (e.g. `inspector.js`).
+    priv script: str = ""
 }
 
 /// A complete page.
-priv fn shell(meta: Meta, base: str, content: html.Html) -> html.Html {
+priv fn shell(meta: Meta, base: str, version: str, content: html.Html) -> html.Html {
     let markdown = html.when(!meta.slug.is_empty(), { =>
         html"<link rel=\"alternate\" type=\"text/markdown\" href=\"$base/${meta.slug}/index.html.md\">"
     })
+    let page_script = html.when(!meta.script.is_empty(), { =>
+        html"<script type=\"module\" src=\"$base/${meta.script}\"></script>"
+    })
+    let version_pill = html.when(!version.is_empty(), { =>
+        html"<a class=\"ver\" href=\"$base/changelog/\">v$version</a>"
+    })
+    let nav_start = html.attr_if("aria-current", "page", meta.slug == "start")
+    let nav_guides = html.attr_if("aria-current", "page", meta.slug == "calls")
+    let nav_inspector = html.attr_if("aria-current", "page", meta.slug == "inspector")
+    let nav_reference = html.attr_if("aria-current", "page", meta.slug == "reference")
     html"""
     <!DOCTYPE html>
     <html lang="en">
@@ -30,14 +42,20 @@ priv fn shell(meta: Meta, base: str, content: html.Html) -> html.Html {
     <link rel="describedby" type="text/plain" href="$base/llms.txt">
     $markdown
     <script type="module" src="$base/copy.js"></script>
+    $page_script
     </head>
     <body>
     <a class="skip" href="#content">Skip to the content</a>
     <header class="top">
+    <div class="brand">
     <a class="name" href="$base/"><img src="$base/icon.svg" alt="" width="22" height="28">extism-blood-sdk</a>
+    $version_pill
+    </div>
     <nav aria-label="Site">
-    <a href="$base/start/">Start</a>
-    <a href="$base/reference/">Reference</a>
+    <a href="$base/start/" $nav_start>Start</a>
+    <a href="$base/calls/" $nav_guides>Guides</a>
+    <a href="$base/inspector/" $nav_inspector>Inspector</a>
+    <a href="$base/reference/" $nav_reference>Reference</a>
     <a href="$REPOSITORY">GitHub</a>
     <div class="theme" role="group" aria-label="Color theme">
     <button type="button" data-theme-set="light" aria-pressed="false" aria-label="Light theme" title="Light"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg></button>
@@ -71,7 +89,7 @@ priv fn page_list(current: str, base: str) -> html.Html {
 }
 
 /// A page of the guide, with the page before it and the page after it.
-pub fn guide_page(page: Page, body: Body, before: Option<Page>, after: Option<Page>, base: str) -> html.Html {
+pub fn guide_page(page: Page, body: Body, before: Option<Page>, after: Option<Page>, base: str, version: str = "") -> html.Html {
     let contents = html.each(body.headings, { heading =>
         let text = html.Html.raw_trusted(heading.text.clone())
         html"<li class=\"level-${heading.level}\"><a href=\"#${heading.id}\">$text</a></li>"
@@ -91,38 +109,106 @@ pub fn guide_page(page: Page, body: Body, before: Option<Page>, after: Option<Pa
         </div>
         """
     let title = "${page.title} | extism-blood-sdk"
-    shell(Meta { title, summary: page.summary.clone(), slug: page.slug.clone() }, base, content)
+    shell(Meta { title, summary: page.summary.clone(), slug: page.slug.clone() }, base, version, content)
 }
 
 /// The page for an address that does not exist.
-pub fn missing_page(base: str) -> html.Html {
+pub fn missing_page(base: str, version: str = "") -> html.Html {
     let content = html"""
         <main id="content" class="missing"><h1>There is no page here</h1>
         <p>The address is wrong, or the page has a new name. These are all the pages.</p>
         ${page_list("", base)}</main>
         """
-    shell(Meta { title: "No such page | extism-blood-sdk", summary: "There is no page at this address." }, base, content)
+    shell(Meta { title: "No such page | extism-blood-sdk", summary: "There is no page at this address." }, base, version, content)
 }
 
-/// The home page. Its code is the example `loud`, and the figure shows one call of it.
-pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails { Broken } {
+priv fn total_pages() -> u64 {
+    let n: u64 = 0
+    for section in sections() { n += section.pages.len() }
+    n
+}
+
+/// The home page. Focused navigation up front, with the signature plug-in/host story below.
+pub fn home_page(root: str, base: str, version: str = "") -> html.Html needs { std.sys.Fs } fails { Broken } {
     let toolchain = field_of("workspace.blood", "toolchain", root)?
     let code = html.Html.raw_trusted(highlight(code_of("examples/loud/loud.blood#louder", "home", root)?, "blood"))
-    let routes = html.each(sections(), { section =>
+    let count = total_pages()
+    let directory = html.each(sections(), { section =>
         let links = html.each(section.pages, { page =>
-            html"<li><a href=\"$base/${page.slug}/\">${page.title}</a><p>${page.summary}</p></li>"
+            html"<li data-page-item><a href=\"$base/${page.slug}/\">${page.title}</a><span>${page.summary}</span></li>"
         })
-        html"<section><h3>${section.title}</h3><ul>$links</ul></section>"
+        html"<section data-dir-group><h3>${section.title}</h3><ul>$links</ul></section>"
     })
     let content = html"""
         <main id="content" class="home">
         <section class="intro">
+        <p class="eyebrow">v$version · Blood $toolchain · Linux, macOS &amp; Windows</p>
         <h1>Run Extism <span class="whole">plug-ins</span> in Blood</h1>
-        <p>An Extism plug-in is a WebAssembly module, written in one of many languages. This package loads it into your
-        Blood program, and your program decides what it may do.</p>
-        <p class="actions"><a class="button" href="$base/start/">Start a host</a>
-        <a href="$base/reference/">Read the API reference</a></p>
+        <p>An Extism plug-in is a WebAssembly module written in any supported language.
+        Load it into your Blood program and decide exactly what it can access.</p>
+        <p class="actions">
+        <a class="button" href="$base/start/">Start a host</a>
+        <a class="button button-ghost" href="$base/inspector/">Open Inspector</a>
+        <a href="$base/reference/">API reference</a>
+        </p>
         </section>
+
+        <section class="paths" aria-label="Documentation paths">
+        <div class="path-grid">
+        <article class="path-card">
+        <h2>Start here</h2>
+        <p>Install Blood and Wasmtime, run your first plug-in, and test hosts offline.</p>
+        <ul>
+        <li><a href="$base/start/">Start a host</a></li>
+        <li><a href="$base/install/">Install</a></li>
+        <li><a href="$base/blood/">The Blood you need</a></li>
+        <li><a href="$base/test/">Test a host</a></li>
+        </ul>
+        </article>
+        <article class="path-card">
+        <h2>Core guides</h2>
+        <p>Configure host functions, WASI, HTTP, resource limits, tasks and monitoring.</p>
+        <ul>
+        <li><a href="$base/calls/">Calls and failures</a></li>
+        <li><a href="$base/host-functions/">Host functions</a></li>
+        <li><a href="$base/wasi/">Run a WASI command</a></li>
+        <li><a href="$base/limits/">Limits</a> &amp; <a href="$base/performance/">Performance</a></li>
+        </ul>
+        </article>
+        <article class="path-card">
+        <h2>Build an application</h2>
+        <p>Design a multi-plug-in marketplace with contracts, shared state and trust rules.</p>
+        <ul>
+        <li><a href="$base/pair/">A plug-in and its host</a></li>
+        <li><a href="$base/marketplace/">The marketplace</a></li>
+        <li><a href="$base/contract/">Design a contract</a></li>
+        <li><a href="$base/trust/">Trust</a> &amp; <a href="$base/versions/">Versioning</a></li>
+        </ul>
+        </article>
+        <article class="path-card">
+        <h2>Tools &amp; reference</h2>
+        <p>Inspect Wasm modules locally and look up every public type, service and layer.</p>
+        <ul>
+        <li><a href="$base/inspector/">Interactive inspector</a></li>
+        <li><a href="$base/inspection/">Inspect a plug-in</a></li>
+        <li><a href="$base/reference/">API reference</a></li>
+        <li><a href="$base/examples/">Examples</a> &amp; <a href="$base/troubleshooting/">Troubleshooting</a></li>
+        </ul>
+        </article>
+        </div>
+
+        <details class="directory" id="all-pages">
+        <summary>Browse all $count documentation pages</summary>
+        <div class="dir-body">
+        <div class="dir-search">
+        <label for="dir-filter">Filter pages</label>
+        <input id="dir-filter" type="search" placeholder="Search by topic, e.g. wasi, fuel, http, inspect..." autocomplete="off">
+        </div>
+        <div class="dir-grid">$directory</div>
+        </div>
+        </details>
+        </section>
+
         <section class="live">
         <h2>One call, turn by turn</h2>
         <p>The plug-in <code>loud</code> makes its input loud, but it cannot write capital letters. It must ask your
@@ -138,6 +224,7 @@ pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails {
         <p class="result"><b>Your program prints</b> HELLO!</p>
         </figure>
         </section>
+
         <section class="source">
         <div><h2>This is the host</h2>
         <p>The closure after <code>call_with</code> answers <code>shout</code>. It is ordinary code, so it can use the
@@ -147,9 +234,10 @@ pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails {
         <p><a href="$REPOSITORY/tree/main/examples/loud">See the complete example</a></p></div>
         <figure class="code"><pre tabindex="0"><code>$code</code></pre></figure>
         </section>
+
         <section class="stand-ins">
         <h2>Your program answers each request</h2>
-        <div class="table"><table>
+        <div class="table-card"><div class="table"><table>
         <thead><tr><th>The plug-in asks for</th><th>In your program</th><th>If you do nothing</th></tr></thead>
         <tbody>
         <tr><td><a href="$base/manifest/#config">Config</a></td><td><a href="$base/reference/#manifestwith_config"><code>with_config</code></a></td><td>It is empty</td></tr>
@@ -159,15 +247,124 @@ pub fn home_page(root: str, base: str) -> html.Html needs { std.sys.Fs } fails {
         <tr><td><a href="$base/wasi/">WASI files</a></td><td><a href="$base/reference/#manifestwith_wasi"><code>with_wasi</code></a> and <a href="$base/reference/#manifestwith_allowed_path"><code>with_allowed_path</code></a></td><td>WASI is off</td></tr>
         <tr><td><a href="$base/host-functions/">Your own function</a></td><td><a href="$base/reference/#plugincall_with"><code>call_with</code></a></td><td>The plug-in does not load</td></tr>
         <tr><td><a href="$base/limits/">Time and memory</a></td><td><a href="$base/reference/#manifestwith_timeout_ms"><code>with_timeout_ms</code></a>, <a href="$base/reference/#manifestwith_max_pages"><code>with_max_pages</code></a></td><td>It gets as much as it wants</td></tr>
-        </tbody></table></div>
+        </tbody></table></div></div>
         </section>
-        <section class="routes"><h2>Documentation</h2><div>$routes</div></section>
-        <section class="status"><h2>Before you use it</h2>
+
+        <section class="status">
+        <h2>Before you use it</h2>
         <p>This package is experimental, and Blood is pre-alpha. Each version of the package is for one version of
         Blood, now $toolchain. It works on Linux x86-64, macOS with an Apple chip, and Windows x86-64. To write a plug-in in Blood, use
-        <a href="https://eleven19.github.io/extism-blood-pdk/">extism-blood-pdk</a>.</p></section>
+        <a href="https://eleven19.github.io/extism-blood-pdk/">extism-blood-pdk</a>. See the <a href="$base/roadmap/">roadmap</a> and <a href="$base/changelog/">changelog</a> for current progress.</p>
+        </section>
         </main>
         """
     let summary = "An Extism host SDK for the Blood language, on Wasmtime."
-    shell(Meta { title: "Run Extism plug-ins in Blood", summary }, base, content)
+    shell(Meta { title: "Run Extism plug-ins in Blood", summary }, base, version, content)
+}
+
+/// Built-in schema v1 sample reports embedded directly into the interactive inspector page.
+priv const INSPECTOR_SAMPLES_JSON: str = r#"{"ticket":{"label":"ticket.wat","report":{"schemaVersion":1,"mode":"extism","wasi":false,"blocks":[],"modules":[{"name":"main","bytes":214,"imports":[{"module":"extism:host/user","name":"stamp","params":["i64"],"results":["i64"]},{"module":"extism:host/env","name":"input_offset","params":[],"results":["i64"]}],"exports":[{"name":"check","params":0,"results":1,"callable":true}]}],"findings":[{"source":"main","module":"extism:host/user","name":"stamp","code":"Missing","detail":"Supply this import in the host or a linked module."}]}},"ticket-stamped":{"label":"ticket.wat","report":{"schemaVersion":1,"mode":"extism","wasi":false,"blocks":["stamp"],"modules":[{"name":"main","bytes":214,"imports":[{"module":"extism:host/user","name":"stamp","params":["i64"],"results":["i64"]},{"module":"extism:host/env","name":"input_offset","params":[],"results":["i64"]}],"exports":[{"name":"check","params":0,"results":1,"callable":true}]}],"findings":[]}},"calculator":{"label":"calculator.json","report":{"schemaVersion":1,"mode":"extism","wasi":false,"blocks":[],"modules":[{"name":"math","bytes":64,"imports":[],"exports":[{"name":"add","params":2,"results":1,"callable":false}]},{"name":"main","bytes":148,"imports":[{"module":"math","name":"add","params":["i32","i32"],"results":["i32"]},{"module":"extism:host/env","name":"output_set","params":["i64","i64"],"results":[]}],"exports":[{"name":"calculate","params":0,"results":1,"callable":true}]}],"findings":[]}},"library":{"label":"library.wasm","report":{"schemaVersion":1,"mode":"wasm","wasi":false,"blocks":[],"modules":[{"name":"main","bytes":58,"imports":[],"exports":[{"name":"answer","params":0,"results":1,"callable":true}]}],"findings":[]}}}"#
+
+/// Interactive browser workbench for inspecting Wasm modules, manifests and JSON reports.
+pub fn inspector_page(page: Page, base: str, version: str = "") -> html.Html {
+    let samples_tag = html.Html.raw_trusted("<script id=\"inspector-samples\" type=\"application/json\">$INSPECTOR_SAMPLES_JSON</script>")
+    let content = html"""
+        <main id="content" class="insp-page">
+        <section id="inspector-app" class="insp-app" data-base="$base">
+        <div class="insp-head">
+        <div class="insp-head-left">
+        <h1>Inspector</h1>
+        <span class="insp-origin-pill" id="insp-origin">Built-in sample · Runs locally</span>
+        </div>
+        <div class="insp-head-actions">
+        <label for="insp-files" class="insp-open-btn" title="Open .wasm modules, an Extism manifest .json, or a saved report .json">Open files…</label>
+        <input id="insp-files" type="file" multiple accept=".wasm,.json,.wat" class="insp-file-input">
+        <button type="button" id="insp-dl-html" class="insp-action-btn">HTML</button>
+        <button type="button" id="insp-dl-json" class="insp-action-btn">JSON</button>
+        <button type="button" id="insp-clear" class="insp-link-btn">Reset</button>
+        </div>
+        </div>
+
+        <div id="insp-drop" class="insp-bar">
+        <div class="insp-bar-row">
+        <div class="insp-file-meta">
+        <strong id="insp-title">ticket.wat</strong>
+        <span id="insp-status" class="insp-badge insp-badge-issue">Unresolved imports</span>
+        <span id="insp-counts" class="insp-counts">1 module · 2 imports · 1 export · 1 issue</span>
+        </div>
+        <div class="insp-samples" role="group" aria-label="Built-in examples">
+        <button type="button" class="insp-pill" data-sample="ticket" aria-pressed="true">Ticket</button>
+        <button type="button" class="insp-pill" data-sample="ticket-stamped" aria-pressed="false">Ticket + stamp</button>
+        <button type="button" class="insp-pill" data-sample="calculator" aria-pressed="false">Calculator</button>
+        <button type="button" class="insp-pill" data-sample="library" aria-pressed="false">Library</button>
+        </div>
+        </div>
+
+        <div id="insp-controls" class="insp-controls">
+        <div class="insp-control-group">
+        <label for="insp-mode">Mode</label>
+        <select id="insp-mode">
+        <option value="auto">auto</option>
+        <option value="extism">extism</option>
+        <option value="wasm">wasm</option>
+        </select>
+        </div>
+        <label class="insp-check"><input id="insp-wasi" type="checkbox"> WASI</label>
+        <div class="insp-control-group insp-block-group">
+        <label for="insp-block-input"><code>--block</code></label>
+        <input id="insp-block-input" type="text" placeholder="stamp" autocomplete="off">
+        <button type="button" id="insp-block-add" class="insp-action-btn">Add</button>
+        </div>
+        <div id="insp-blocks" class="insp-chips" aria-label="Declared block functions"></div>
+        <span id="insp-readonly" class="insp-quiet" hidden>Imported JSON (read-only)</span>
+        <span class="insp-drop-hint">Drop <code>.wasm</code> or <code>.json</code> anywhere</span>
+        </div>
+        </div>
+
+        <div id="insp-error" class="insp-alert insp-alert-error" role="alert" hidden></div>
+        <div id="insp-warnings" class="insp-alert insp-alert-warn" role="status" hidden></div>
+
+        <section id="insp-findings" class="insp-findings" aria-label="Findings">
+        <div id="insp-findings-list" class="insp-findings-list"></div>
+        </section>
+
+        <div class="insp-workbench">
+        <section class="insp-pane" aria-label="Modules">
+        <div class="insp-pane-head"><h3>Modules</h3></div>
+        <div id="insp-modules" class="insp-list"></div>
+        </section>
+
+        <section class="insp-pane" aria-label="Imports and exports">
+        <div class="insp-pane-head">
+        <h3 id="insp-items-heading">Imports &amp; Exports</h3>
+        <input id="insp-search" type="search" placeholder="Filter (/)..." aria-label="Filter imports and exports">
+        </div>
+        <div id="insp-items" class="insp-list"></div>
+        </section>
+
+        <section class="insp-pane" aria-label="Details">
+        <div class="insp-pane-head">
+        <h3>Details</h3>
+        <button type="button" id="insp-back" class="insp-link-btn" hidden>← Back</button>
+        </div>
+        <div id="insp-details" class="insp-details"></div>
+        </section>
+        </div>
+
+        <div class="insp-foot">
+        <div class="insp-cli-row">
+        <span class="insp-label">CLI:</span>
+        <code id="insp-cli-cmd">extism-blood inspect ticket.wat</code>
+        <button type="button" id="insp-copy-cli" class="insp-link-btn">Copy</button>
+        <a href="$base/inspection/" class="insp-guide-link">CLI &amp; TUI guide</a>
+        </div>
+        <p class="insp-privacy">Local Web Worker only — files stay in browser memory, never uploaded or executed.</p>
+        </div>
+        </section>
+
+        $samples_tag
+        </main>
+        """
+    let title = "${page.title} | extism-blood-sdk"
+    shell(Meta { title, summary: page.summary.clone(), slug: page.slug.clone(), script: "inspector.js" }, base, version, content)
 }
