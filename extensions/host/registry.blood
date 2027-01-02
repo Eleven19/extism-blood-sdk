@@ -1,0 +1,272 @@
+/// Discovery, registration, dependency checks and coordinated safe replacement for extensions.
+namespace extism.extensions
+
+/// A plug-in file discovered on disk, plus any optional sidecar settings.
+@derive(Eq, Show)
+pub struct DiscoveredPlugin {
+    pub path: str
+    pub wasi: bool
+    pub config: Map<str, str>
+    pub timeout_ms: Option<u64>
+    pub max_pages: Option<u32>
+}
+
+/// Load a [[DiscoveredPlugin]] into an [[extism.Manifest]].
+pub fn DiscoveredPlugin.into_manifest(item: DiscoveredPlugin) -> extism.Manifest
+    needs { std.sys.Fs } fails { ExtensionError }
+{
+    let manifest = extism.Manifest.file(item.path) catch {
+        e => fail ExtensionError.Io { message: "$e" }
+    }
+    if item.wasi { manifest = manifest.with_wasi() }
+    if item.timeout_ms is .Some(ms) { manifest = manifest.with_timeout_ms(ms) }
+    if item.max_pages is .Some(pages) { manifest = manifest.with_max_pages(pages) }
+    for (k, v) in item.config.entries() {
+        manifest = manifest.with_config(k, v)
+    }
+    manifest
+}
+
+/// Scan `dir` for `.wasm` and `.wat` files, sorted by filename, with optional
+/// `<stem>.config.{json,toml,yaml,yml}` sidecars.
+pub fn discover_dir(dir: str) -> Vec<DiscoveredPlugin>
+    needs { std.sys.Fs } fails { ExtensionError }
+{
+    let entries = std.sys.Fs.list(dir) catch {
+        e => fail ExtensionError.Io { message: "$e" }
+    }
+    let names: Vec<str> = []
+    for entry in entries {
+        if entry.name.ends_with(".wasm") || entry.name.ends_with(".wat") {
+            names.push(entry.name.clone())
+        }
+    }
+    std.sort.sort_by_key(mut names, { n => n.clone() })
+    let found: Vec<DiscoveredPlugin> = []
+    for name in names {
+        let path = std.path.join(dir, name)
+        let stem = if name.ends_with(".wasm") { name[0..name.len() - 5].clone() } else { name[0..name.len() - 4].clone() }
+        let wasi = false
+        let config = Map.new<str, str>()
+        let timeout_ms: Option<u64> = .None
+        let max_pages: Option<u32> = .None
+        if load_sidecar(dir, stem)? is .Some(parsed) {
+            wasi = parsed.wasi ?? false
+            config = parsed.config ?? Map.new<str, str>()
+            timeout_ms = parsed.timeout_ms
+            max_pages = parsed.max_pages
+        }
+        found.push(DiscoveredPlugin { path, wasi, config, timeout_ms, max_pages })
+    }
+    found
+}
+
+/// Manages registered extensions, verifies dependency graphs and coordinates live replacement.
+pub linear struct Registry {
+    priv contract: ContractRange
+    priv pool_size: u64
+    priv slots: Vec<ExtensionSlot>
+}
+
+/// Create an empty registry that negotiates `contract` and opens `pool_size` workers per extension.
+pub fn Registry.new(contract: ContractRange, pool_size: u64) -> Registry {
+    Registry { contract, pool_size, slots: Vec.new_linear<ExtensionSlot>() }
+}
+
+/// List snapshots of all registered extensions in registration order.
+pub fn Registry.list(reg: Registry) -> Vec<SlotInfo> {
+    let out: Vec<SlotInfo> = []
+    for i in 0..reg.slots.len() {
+        out.push(reg.slots[i].info())
+    }
+    out
+}
+
+/// Look up a copyable [[SlotToken]] by extension ID for concurrent calls or live replacement.
+pub fn Registry.token(reg: Registry, id: str) -> SlotToken fails { ExtensionError } {
+    for i in 0..reg.slots.len() {
+        if reg.slots[i].info().descriptor.id == id {
+            return reg.slots[i].token()
+        }
+    }
+    fail ExtensionError.NotFound { id: id.clone() }
+}
+
+/// Check that every dependency declared by `candidate` is already registered and SemVer-compatible.
+priv fn check_dependencies(reg: Registry, candidate: ValidatedDescriptor) fails { ExtensionError } {
+    for dep in candidate.dependencies {
+        let found: Option<ValidatedDescriptor> = .None
+        for i in 0..reg.slots.len() {
+            let v = reg.slots[i].token().validated()
+            if v.descriptor.id == dep.id {
+                found = .Some(v)
+                break
+            }
+        }
+        let actual = match found {
+            .Some(v) => v
+            .None => fail ExtensionError.MissingDependency {
+                plugin_id: candidate.descriptor.id.clone(), dependency: dep.id.clone()
+            }
+        }
+        if !actual.semver.satisfies(dep.min_version) {
+            fail ExtensionError.IncompatibleDependency {
+                plugin_id: candidate.descriptor.id.clone()
+                dependency: dep.id.clone()
+                required: dep.min_version.format()
+                actual: actual.semver.format()
+            }
+        }
+    }
+}
+
+/// Validate and register one plug-in manifest.
+pub fn Registry.register(
+    mut reg: Registry,
+    move manifest: extism.Manifest,
+    host_fns: [extism.HostFn]
+) -> SlotInfo
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let slot = ExtensionSlot.open(move manifest, host_fns, reg.contract, reg.pool_size)?
+    let candidate = slot.token().validated()
+    let id = candidate.descriptor.id.clone()
+
+    for i in 0..reg.slots.len() {
+        if reg.slots[i].info().descriptor.id == id {
+            ExtensionSlot.close(move slot)
+            fail ExtensionError.DuplicateId { id }
+        }
+    }
+    match try check_dependencies(reg, candidate) {
+        .Ok(_) => ()
+        .Err(e) => {
+            ExtensionSlot.close(move slot)
+            fail e
+        }
+    }
+    let info = slot.info()
+    reg.slots.push_linear(move slot)
+    info
+}
+
+priv struct ProbedFile {
+    priv discovered: DiscoveredPlugin
+    priv validated: ValidatedDescriptor
+}
+
+/// Discover all plug-ins in `dir`, order them by `depends_on`, validate and register them.
+pub fn Registry.register_directory(
+    mut reg: Registry,
+    dir: str,
+    host_fns: [extism.HostFn]
+) -> Vec<SlotInfo>
+    needs { std.sys.Fs, extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let discovered = discover_dir(dir)?
+    let probed: Vec<ProbedFile> = []
+    let seen = Set.new<str>()
+    for item in discovered {
+        let manifest = item.into_manifest()?
+        let validated = probe_manifest(move manifest, host_fns, reg.contract)?
+        if !seen.insert(validated.descriptor.id.clone()) {
+            fail ExtensionError.DuplicateId { id: validated.descriptor.id.clone() }
+        }
+        probed.push(ProbedFile { discovered: item.clone(), validated })
+    }
+
+    // Topological ordering: repeatedly register entries whose dependencies are already registered.
+    let registered: Vec<SlotInfo> = []
+    let placed = Set.new<str>()
+    for i in 0..reg.slots.len() {
+        let _ = placed.insert(reg.slots[i].info().descriptor.id.clone())
+    }
+    let remaining = probed
+    while !remaining.is_empty() {
+        let next: Vec<ProbedFile> = []
+        let progressed = false
+        for item in remaining {
+            let ready = item.validated.dependencies.all({ dep => placed.contains(dep.id) })
+            if ready {
+                let manifest = item.discovered.into_manifest()?
+                let info = reg.register(move manifest, host_fns)?
+                let _ = placed.insert(info.descriptor.id.clone())
+                registered.push(info)
+                progressed = true
+            } else {
+                next.push(item.clone())
+            }
+        }
+        if !progressed {
+            // Distinguish missing external dependency vs dependency cycle among remaining items.
+            for item in next {
+                for dep in item.validated.dependencies {
+                    let in_remaining = next.any({ other => other.validated.descriptor.id == dep.id })
+                    if !placed.contains(dep.id) && !in_remaining {
+                        fail ExtensionError.MissingDependency {
+                            plugin_id: item.validated.descriptor.id.clone()
+                            dependency: dep.id.clone()
+                        }
+                    }
+                }
+            }
+            let cycle_ids: Vec<str> = []
+            for item in next { cycle_ids.push(item.validated.descriptor.id.clone()) }
+            fail ExtensionError.CyclicDependency { cycle: std.text.join(cycle_ids, " -> ") }
+        }
+        remaining = next
+    }
+    registered
+}
+
+/// Call the default `entry` function of extension `id` with typed JSON.
+pub fn Registry.call_json<I: std.Json, O: std.Json>(reg: Registry, id: str, input: I) -> O
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let tok = reg.token(id)?
+    tok.call_json<I, O>(input)?
+}
+
+/// Validate and safely replace extension `id` while active calls finish.
+///
+/// Rejects the replacement if it fails validation, breaks its own dependencies,
+/// or breaks any registered dependent's version requirement.
+pub fn Registry.replace(
+    reg: Registry,
+    id: str,
+    move manifest: extism.Manifest,
+    host_fns: [extism.HostFn]
+) -> SlotInfo
+    needs { extism.Wasmtime, extism.Http, std.Log } fails { ExtensionError }
+{
+    let target = reg.token(id)?
+    let (validated, candidate_plugins) = target.prepare_replacement(move manifest, host_fns, reg.contract)?
+    errdefer Vec.drain_with(move candidate_plugins) { move p => extism.Plugin.close(move p) }
+
+    // 1. Ensure the replacement's own dependencies are still satisfied.
+    check_dependencies(reg, validated)?
+
+    // 2. Ensure every OTHER registered extension that depends on `id` still accepts the new version.
+    for i in 0..reg.slots.len() {
+        let other = reg.slots[i].token().validated()
+        if other.descriptor.id == id { continue }
+        for dep in other.dependencies {
+            if dep.id == id && !validated.semver.satisfies(dep.min_version) {
+                fail ExtensionError.DependentWouldBreak {
+                    plugin_id: id.clone()
+                    dependent: other.descriptor.id.clone()
+                    required: dep.min_version.format()
+                    proposed: validated.semver.format()
+                }
+            }
+        }
+    }
+
+    target.commit_replacement(validated, move candidate_plugins)
+}
+
+/// Close all registered extension slots.
+pub fn Registry.close(move reg: Registry) needs { extism.Wasmtime } {
+    let Registry { slots, .. } = move reg
+    Vec.drain_with(move slots) { move s => ExtensionSlot.close(move s) }
+}

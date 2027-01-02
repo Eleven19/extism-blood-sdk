@@ -1,0 +1,199 @@
+/// Morphir-inspired extension host CLI demonstrating discovery, typed JSON calls and safe replacement.
+///
+/// Commands:
+///   ext_host list <plugins-dir>
+///   ext_host run <plugins-dir> <extension-id> <package> <module> [type...]
+///   ext_host replace <plugins-dir> <extension-id> <bad-file> <good-file> <package> <module>
+namespace ext_host
+
+/// A Morphir-inspired IR document sent to an extension as typed JSON.
+@derive(Eq, Show, std.Json)
+pub struct IrDocument {
+    pub package_name: str
+    pub module_name: str
+    pub types: Vec<str>
+}
+
+/// Typed JSON response returned by a Morphir-inspired extension.
+@derive(Eq, Show, std.Json)
+pub struct TransformResult {
+    pub plugin: str
+    pub version: str
+    pub target: str
+    pub summary: str
+    pub diagnostics: Vec<str>
+}
+
+priv fn host_functions() -> Vec<extism.HostFn> {
+    [extism.HostFn.block("checkpoint")]
+}
+
+priv fn supported_contract() -> extism.extensions.ContractRange {
+    extism.extensions.ContractRange { min_version: 1, max_version: 1 }
+}
+
+priv fn write_line(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$text\n")?
+}
+
+priv fn format_deps(deps: [extism.extensions.DependencySpec]) -> str {
+    if deps.is_empty() { return "-" }
+    let parts: Vec<str> = []
+    for d in deps { parts.push("${d.id}>=${d.min_version}") }
+    extism.extensions.join_str(parts, ", ")
+}
+
+priv fn cmd_list(dir: str)
+    needs { std.sys.Fs, std.sys.Stdio, extism.Wasmtime, extism.Http, std.Log }
+    fails { std.sys.IoError, extism.extensions.ExtensionError }
+{
+    let reg = extism.extensions.Registry.new(supported_contract(), 2)
+    defer extism.extensions.Registry.close(move reg)
+    let items = reg.register_directory(dir, host_functions())?
+    write_line("ID\tVERSION\tCONTRACT\tKIND\tDEPENDS_ON\tDESCRIPTION")?
+    for info in items {
+        let d = info.descriptor
+        write_line("${d.id}\t${d.version}\tv${info.negotiated_contract}\t${d.kind}\t${format_deps(d.depends_on)}\t${d.description}")?
+    }
+}
+
+priv fn cmd_run(dir: str, id: str, doc: IrDocument)
+    needs { std.sys.Fs, std.sys.Stdio, extism.Wasmtime, extism.Http, std.Log }
+    fails { std.sys.IoError, extism.extensions.ExtensionError }
+{
+    let reg = extism.extensions.Registry.new(supported_contract(), 2)
+    defer extism.extensions.Registry.close(move reg)
+    let _ = reg.register_directory(dir, host_functions())?
+    let tok = reg.token(id)?
+    let result = tok.call_json_with<IrDocument, TransformResult, str>(doc, { _call => "" })?
+    write_line(std.json.encode(result))?
+}
+
+priv struct ReplaceArgs {
+    priv dir: str
+    priv id: str
+    priv bad_file: str
+    priv good_file: str
+    priv doc: IrDocument
+}
+
+priv fn cmd_replace(opts: ReplaceArgs)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks, extism.Wasmtime, extism.Http, std.Log }
+    fails { std.sys.IoError, extism.extensions.ExtensionError }
+{
+    let reg = extism.extensions.Registry.new(supported_contract(), 2)
+    defer extism.extensions.Registry.close(move reg)
+    let _ = reg.register_directory(opts.dir, host_functions())?
+    let tok = reg.token(opts.id)?
+    let before = tok.info()
+    write_line("active before: ${before.descriptor.id}@${before.descriptor.version} (gen ${before.generation})")?
+
+    let bad_manifest = extism.Manifest.file(opts.bad_file)?
+    let good_manifest = extism.Manifest.file(opts.good_file)?
+
+    let entered = std.sync.Channel.new<u64>(1)
+    defer std.sync.Channel.release(move entered)
+    let release = std.sync.Channel.new<u64>(1)
+    defer std.sync.Channel.release(move release)
+    let entered_view = entered
+    let release_view = release
+    let doc_for_v1 = opts.doc.clone()
+
+    let started_gen: u64 = 0
+    let bad_msg = ""
+    let kept_info = before.clone()
+    let v2_res: Result<TransformResult, extism.extensions.ExtensionError> = .Err(.Call { message: "not run" })
+    let v1_res: Result<TransformResult, extism.extensions.ExtensionError> = .Err(.Call { message: "not run" })
+    let swap_res: Result<extism.extensions.SlotInfo, extism.extensions.ExtensionError> = .Err(.Call { message: "not run" })
+
+    scope {
+        // Start an active call on v1 and hold it at the host `checkpoint` callback.
+        let in_flight = fork {
+            try tok.call_json_with<IrDocument, TransformResult, str>(doc_for_v1, { _call =>
+                let _ = entered_view.try_send(1)
+                let _ = release_view.recv() catch { std.sync.ChannelClosed { .. } => 0u64 }
+                ""
+            })
+        }
+
+        let _ = entered.recv() catch { std.sync.ChannelClosed { .. } => 0u64 }
+        started_gen = tok.info().generation
+
+        // 1. Try replacing with an invalid candidate while v1 is active.
+        match try reg.replace(opts.id, bad_manifest.clone(), host_functions()) {
+            .Ok(_) => bad_msg = "UNEXPECTED_OK"
+            .Err(err) => {
+                bad_msg = "$err"
+                kept_info = tok.info()
+            }
+        }
+
+        // 2. Replace with a valid candidate concurrently while v1 is still in flight.
+        let swap_task = fork {
+            try tok.replace(good_manifest.clone(), host_functions(), supported_contract())
+        }
+
+        // Wait until gen 2 is accepting new calls.
+        let pause = std.sync.WaitFlag.new()
+        defer std.sync.WaitFlag.close(move pause)
+        let start = std.sys.Clock.now()
+        while tok.info().generation < 2 && std.sys.Clock.now() - start < 2_000_000_000 {
+            let _ = pause.wait_timeout(1_000_000)
+        }
+
+        // New call uses v2 immediately while v1 is still paused.
+        v2_res = try tok.call_json_with<IrDocument, TransformResult, str>(opts.doc.clone(), { _call => "" })
+
+        // Let the in-flight v1 call finish cleanly so replacement drain completes.
+        let _ = release.try_send(1)
+        v1_res = in_flight.join_ok()
+        swap_res = swap_task.join_ok()
+    }
+
+    write_line("in-flight call started on gen $started_gen")?
+    if bad_msg == "UNEXPECTED_OK" {
+        fail extism.extensions.ExtensionError.Call { message: "expected bad replacement to fail" }
+    }
+    write_line("rejected bad candidate: $bad_msg")?
+    write_line("kept active: ${kept_info.descriptor.id}@${kept_info.descriptor.version} (gen ${kept_info.generation})")?
+    let v2 = match v2_res { .Ok(v) => v, .Err(e) => fail e }
+    write_line("new call result: ${v2.plugin}@${v2.version} -> ${v2.summary}")?
+    let v1 = match v1_res { .Ok(v) => v, .Err(e) => fail e }
+    write_line("in-flight call finished: ${v1.plugin}@${v1.version} -> ${v1.summary}")?
+    let after = match swap_res { .Ok(v) => v, .Err(e) => fail e }
+    write_line("replacement drained: ${after.descriptor.id}@${after.descriptor.version} (gen ${after.generation}, replacements ${after.replacements})")?
+}
+
+pub fn main() fails { std.sys.IoError, extism.extensions.ExtensionError } {
+    provide { std.sys.Host, std.Log.Null, extism.Live, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() < 2 {
+            write_line("usage:")?
+            write_line("  ext_host list <plugins-dir>")?
+            write_line("  ext_host run <plugins-dir> <extension-id> <package> <module> [type...]")?
+            write_line("  ext_host replace <plugins-dir> <extension-id> <bad-file> <good-file> <package> <module>")?
+            return
+        }
+        match args[0] {
+            "list" => cmd_list(args[1])?
+            "run" => {
+                if args.len() < 5 {
+                    fail extism.extensions.ExtensionError.Call { message: "usage: ext_host run <dir> <id> <package> <module> [types...]" }
+                }
+                let types: Vec<str> = []
+                for i in 5..args.len() { types.push(args[i].clone()) }
+                cmd_run(args[1], args[2], IrDocument { package_name: args[3].clone(), module_name: args[4].clone(), types })?
+            }
+            "replace" => {
+                if args.len() < 7 {
+                    fail extism.extensions.ExtensionError.Call { message: "usage: ext_host replace <dir> <id> <bad-file> <good-file> <package> <module>" }
+                }
+                cmd_replace(ReplaceArgs {
+                    dir: args[1].clone(), id: args[2].clone(), bad_file: args[3].clone(), good_file: args[4].clone()
+                    doc: IrDocument { package_name: args[5].clone(), module_name: args[6].clone(), types: ["Order", "Trade"] }
+                })?
+            }
+            other => fail extism.extensions.ExtensionError.Call { message: "unknown command: $other" }
+        }
+    }
+}

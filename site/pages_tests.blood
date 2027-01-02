@@ -37,7 +37,7 @@ test "has the pages of this project" {
         "start", "blood", "install", "test"
         "calls", "inspection", "inspector", "manifest", "wasi", "wasi-streams", "host-functions", "logging", "http", "limits", "tasks", "performance", "diagnostics", "observability"
         "pair", "marketplace", "contract", "kit", "rental", "shared"
-        "choices", "failures", "trust", "versions", "components"
+        "choices", "failures", "trust", "versions", "extension-host", "components"
         "reference", "examples", "how-it-works", "languages", "differences", "troubleshooting", "roadmap", "changelog"
     ]
 }

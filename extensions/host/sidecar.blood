@@ -1,0 +1,206 @@
+/// Sidecar configuration parsing in JSON, TOML and YAML for discovered plug-ins.
+namespace extism.extensions
+
+/// Optional sidecar file (`<stem>.config.{json,toml,yaml,yml}`) paired with a `.wasm` or `.wat` plug-in.
+@derive(Eq, Show, std.Json)
+pub struct SidecarConfig {
+    pub wasi: Option<bool>
+    pub config: Option<Map<str, str>>
+    pub timeout_ms: Option<u64>
+    pub max_pages: Option<u32>
+}
+
+/// Parse a JSON sidecar configuration string.
+pub fn parse_sidecar_json(text: str, source: str) -> SidecarConfig fails { ExtensionError } {
+    std.json.decode<SidecarConfig>(text) catch {
+        e => fail ExtensionError.BadDescriptor { message: "bad JSON sidecar $source: $e" }
+    }
+}
+
+/// Parse a TOML sidecar configuration string.
+pub fn parse_sidecar_toml(text: str, source: str) -> SidecarConfig fails { ExtensionError } {
+    let root = toml.parse(text) catch {
+        e => fail ExtensionError.BadDescriptor { message: "bad TOML sidecar $source: ${e.msg}" }
+    }
+    let entries = match root {
+        .Table { entries } => entries
+        _ => fail ExtensionError.BadDescriptor { message: "TOML sidecar $source must be a table" }
+    }
+    let wasi: Option<bool> = .None
+    let timeout_ms: Option<u64> = .None
+    let max_pages: Option<u32> = .None
+    let config: Option<Map<str, str>> = .None
+
+    for entry in entries {
+        match entry.key {
+            "wasi" => match entry.value {
+                .Bool { v } => wasi = .Some(v)
+                _ => fail ExtensionError.BadDescriptor { message: "$source: 'wasi' must be a boolean" }
+            }
+            "timeout_ms" => match entry.value {
+                .Int { v } => {
+                    if v < 0 { fail ExtensionError.BadDescriptor { message: "$source: 'timeout_ms' must not be negative" } }
+                    timeout_ms = .Some(v.to_u64())
+                }
+                _ => fail ExtensionError.BadDescriptor { message: "$source: 'timeout_ms' must be an integer" }
+            }
+            "max_pages" => match entry.value {
+                .Int { v } => {
+                    if v < 0 || v > 4_294_967_295 {
+                        fail ExtensionError.BadDescriptor { message: "$source: 'max_pages' must be between 0 and 4294967295" }
+                    }
+                    max_pages = .Some(v.to_u32())
+                }
+                _ => fail ExtensionError.BadDescriptor { message: "$source: 'max_pages' must be an integer" }
+            }
+            "config" => match entry.value {
+                .Table { entries: cfg_entries } => {
+                    let map = Map.new<str, str>()
+                    for pair in cfg_entries {
+                        match pair.value {
+                            .Str { v } => map.insert(pair.key.clone(), v.clone())
+                            _ => fail ExtensionError.BadDescriptor {
+                                message: "$source: config.'${pair.key}' must be a string"
+                            }
+                        }
+                    }
+                    config = .Some(map)
+                }
+                _ => fail ExtensionError.BadDescriptor { message: "$source: 'config' must be a table" }
+            }
+            other => fail ExtensionError.BadDescriptor { message: "$source: unknown key '$other'" }
+        }
+    }
+    SidecarConfig { wasi, config, timeout_ms, max_pages }
+}
+
+priv fn yaml_resolve(doc: yaml.Doc, id: yaml.NodeId, source: str) -> yaml.NodeId fails { ExtensionError } {
+    if doc.kind(id) == .Alias {
+        return doc.resolve(id) ?? fail ExtensionError.BadDescriptor { message: "$source: unresolved YAML alias" }
+    }
+    id
+}
+
+/// Parse a YAML sidecar configuration string.
+pub fn parse_sidecar_yaml(text: str, source: str) -> SidecarConfig fails { ExtensionError } {
+    let doc = yaml.Doc.parse(std.bytes.of_str(text)) catch {
+        e => fail ExtensionError.BadDescriptor { message: "bad YAML sidecar $source: ${e.msg}" }
+    }
+    let root_opt = doc.root_id()
+    let root_raw = match root_opt {
+        .Some(id) => id
+        .None => return SidecarConfig { wasi: .None, config: .None, timeout_ms: .None, max_pages: .None }
+    }
+    let root = yaml_resolve(doc, root_raw, source)?
+    if doc.is_null(root) {
+        return SidecarConfig { wasi: .None, config: .None, timeout_ms: .None, max_pages: .None }
+    }
+    if doc.kind(root) != .Map {
+        fail ExtensionError.BadDescriptor { message: "YAML sidecar $source must be a mapping" }
+    }
+
+    let wasi: Option<bool> = .None
+    let timeout_ms: Option<u64> = .None
+    let max_pages: Option<u32> = .None
+    let config: Option<Map<str, str>> = .None
+
+    let cur = doc.first_child(root)
+    while cur is .Some(key_raw) {
+        let key_node = yaml_resolve(doc, key_raw, source)?
+        let val_raw = doc.next_sibling(key_raw) ?? fail ExtensionError.BadDescriptor {
+            message: "$source: missing value in YAML mapping"
+        }
+        let val_node = yaml_resolve(doc, val_raw, source)?
+        let key = doc.as_str(key_node) ?? fail ExtensionError.BadDescriptor {
+            message: "$source: YAML mapping keys must be strings"
+        }
+        match key {
+            "wasi" => {
+                let v = doc.as_bool(val_node) ?? fail ExtensionError.BadDescriptor {
+                    message: "$source: 'wasi' must be a boolean"
+                }
+                wasi = .Some(v)
+            }
+            "timeout_ms" => {
+                let v = doc.as_u64(val_node) ?? fail ExtensionError.BadDescriptor {
+                    message: "$source: 'timeout_ms' must be a non-negative integer"
+                }
+                timeout_ms = .Some(v)
+            }
+            "max_pages" => {
+                let v = doc.as_u64(val_node) ?? fail ExtensionError.BadDescriptor {
+                    message: "$source: 'max_pages' must be a non-negative integer"
+                }
+                if v > 4_294_967_295 {
+                    fail ExtensionError.BadDescriptor { message: "$source: 'max_pages' exceeds u32 range" }
+                }
+                max_pages = .Some(v.to_u32())
+            }
+            "config" => {
+                if doc.is_null(val_node) {
+                    config = .Some(Map.new<str, str>())
+                } else if doc.kind(val_node) != .Map {
+                    fail ExtensionError.BadDescriptor { message: "$source: 'config' must be a mapping" }
+                } else {
+                    let map = Map.new<str, str>()
+                    let sub = doc.first_child(val_node)
+                    while sub is .Some(sk_raw) {
+                        let sk_node = yaml_resolve(doc, sk_raw, source)?
+                        let sv_raw = doc.next_sibling(sk_raw) ?? fail ExtensionError.BadDescriptor {
+                            message: "$source: missing value in config mapping"
+                        }
+                        let sv_node = yaml_resolve(doc, sv_raw, source)?
+                        let sk = doc.as_str(sk_node) ?? fail ExtensionError.BadDescriptor {
+                            message: "$source: config keys must be strings"
+                        }
+                        if doc.kind(sv_node) != .Scalar || doc.is_null(sv_node) {
+                            fail ExtensionError.BadDescriptor { message: "$source: config.'$sk' must be a string" }
+                        }
+                        let sv = doc.as_str(sv_node) ?? fail ExtensionError.BadDescriptor {
+                            message: "$source: config.'$sk' must be a string"
+                        }
+                        map.insert(sk, sv)
+                        sub = doc.next_sibling(sv_raw)
+                    }
+                    config = .Some(map)
+                }
+            }
+            other => fail ExtensionError.BadDescriptor { message: "$source: unknown key '$other'" }
+        }
+        cur = doc.next_sibling(val_raw)
+    }
+    SidecarConfig { wasi, config, timeout_ms, max_pages }
+}
+
+/// Load an optional `<stem>.config.{json,toml,yaml,yml}` sidecar from `dir`.
+/// Fails if more than one sidecar format exists for the same plug-in stem.
+priv fn load_sidecar(dir: str, stem: str) -> Option<SidecarConfig>
+    needs { std.sys.Fs } fails { ExtensionError }
+{
+    let candidates = ["$stem.config.json", "$stem.config.toml", "$stem.config.yaml", "$stem.config.yml"]
+    let matched: Vec<str> = []
+    for name in candidates {
+        let full = std.path.join(dir, name)
+        let present = std.sys.Fs.exists(full) catch { std.sys.IoError { .. } => false }
+        if present { matched.push(full) }
+    }
+    if matched.is_empty() { return .None }
+    if matched.len() > 1 {
+        fail ExtensionError.BadDescriptor {
+            message: "multiple sidecar configs found for '$stem': ${std.text.join(matched, ", ")}"
+        }
+    }
+    let path = matched[0].clone()
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail ExtensionError.Io { message: "cannot read sidecar $path" }
+        std.Malformed { .. } => fail ExtensionError.BadDescriptor { message: "sidecar $path is not valid UTF-8" }
+    }
+    let parsed = if path.ends_with(".json") {
+        parse_sidecar_json(raw, path)?
+    } else if path.ends_with(".toml") {
+        parse_sidecar_toml(raw, path)?
+    } else {
+        parse_sidecar_yaml(raw, path)?
+    }
+    .Some(parsed)
+}

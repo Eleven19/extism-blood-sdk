@@ -62,3 +62,9 @@ A plug-in and its host, in one workspace. [A plug-in and its host](pair.md) expl
 
 A marketplace of plug-ins that use each other. You can rent boats and videos, and pay in seven ways. All payments are
 simulations. Start with [The marketplace](marketplace.md).
+
+## ext_host
+
+A Morphir-inspired extension host CLI using the optional `extism.extensions` helpers for discovery, version and
+dependency checks, typed JSON calls and safe live replacement while active calls finish. See
+[Build an extension host](extension-host.md).

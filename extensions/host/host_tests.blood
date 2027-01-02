@@ -1,0 +1,407 @@
+namespace extism.extensions
+
+@derive(Eq, Show, std.Json)
+priv struct SampleReq {
+    pub target: str
+}
+
+@derive(Eq, Show, std.Json)
+priv struct SampleRes {
+    pub plugin: str
+    pub version: str
+    pub message: str
+}
+
+priv fn wat_escape(text: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text) {
+        if b == 34 { out.push("\\\"") }
+        else if b == 92 { out.push("\\\\") }
+        else { out.push(std.text.from_utf8_lossy([b])) }
+    }
+    out
+}
+
+priv fn make_plugin_wat(desc_json: str, run_json: str, extra_import: str, call_gate: bool, export_run: bool) -> str {
+    let dlen = std.bytes.of_str(desc_json).len()
+    let rlen = std.bytes.of_str(run_json).len()
+    let out = ""
+    out.push(r#"(module
+  (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
+  (import "extism:host/env" "store_u8" (func $store_u8 (param i64 i32)))
+  (import "extism:host/env" "output_set" (func $output_set (param i64 i64)))
+"#)
+    out.push(extra_import)
+    out.push("  (memory 1)\n")
+    out.push("  (data (i32.const 0) \"${wat_escape(desc_json)}\")\n")
+    out.push("  (data (i32.const 1024) \"${wat_escape(run_json)}\")\n")
+    out.push(r#"  (func $emit (param $ptr i32) (param $len i32)
+    (local $blk i64) (local $i i32)
+    (local.set $blk (call $alloc (i64.extend_i32_u (local.get $len))))
+    (block $done (loop $loop
+      (br_if $done (i32.ge_u (local.get $i) (local.get $len)))
+      (call $store_u8 (i64.add (local.get $blk) (i64.extend_i32_u (local.get $i))) (i32.load8_u (i32.add (local.get $ptr) (local.get $i))))
+      (local.set $i (i32.add (local.get $i) (i32.const 1)))
+      (br $loop)))
+    (call $output_set (local.get $blk) (i64.extend_i32_u (local.get $len))))
+  (func (export "describe") (result i32)
+    (call $emit (i32.const 0) (i32.const "#)
+    out.push("$dlen))\n    (i32.const 0))\n")
+    if export_run {
+        out.push("  (func (export \"run\") (result i32)\n")
+        if call_gate {
+            out.push(r#"    (drop (call $gate (call $alloc (i64.const 0))))"#)
+            out.push("\n")
+        }
+        out.push(r#"    (call $emit (i32.const 1024) (i32.const "#)
+        out.push("$rlen))\n    (i32.const 0))\n")
+    }
+    out.push(")\n")
+    out
+}
+
+priv fn desc_json(id: str, version: str, contract: u32, deps: [DependencySpec]) -> str {
+    std.json.encode(PluginDescriptor {
+        id: id.clone(), version: version.clone(), contract_version: contract, kind: "transform"
+        entry: "run", description: "test extension", depends_on: deps.to_vec()
+    })
+}
+
+priv fn res_json(plugin: str, version: str, message: str) -> str {
+    std.json.encode(SampleRes { plugin: plugin.clone(), version: version.clone(), message: message.clone() })
+}
+
+priv fn manifest_of(wat: str) -> extism.Manifest {
+    extism.Manifest.new(std.bytes.of_str(wat))
+}
+
+test "SemVer parses and checks major-compatible minimums" {
+    let v100 = SemVer.parse("1.0.0")?
+    let v120 = SemVer.parse("1.2.0")?
+    let v123 = SemVer.parse("1.2.3")?
+    let v200 = SemVer.parse("2.0.0")?
+    assert v100.format() == "1.0.0"
+    assert v120.satisfies(v100)
+    assert v123.satisfies(v120)
+    assert !v100.satisfies(v120)
+    assert !v200.satisfies(v100)
+    assert !v100.satisfies(v200)
+    let bad: Result<SemVer, ExtensionError> = try SemVer.parse("1.2")
+    assert bad is .Err(ExtensionError.InvalidVersion { .. })
+    let bad2: Result<SemVer, ExtensionError> = try SemVer.parse("1.x.0")
+    assert bad2 is .Err(ExtensionError.InvalidVersion { .. })
+}
+
+test "contract range negotiates supported versions and rejects others" {
+    let range = ContractRange { min_version: 1, max_version: 2 }
+    assert range.negotiate(1)? == 1
+    assert range.negotiate(2)? == 2
+    let too_high: Result<u32, ExtensionError> = try range.negotiate(3)
+    assert too_high == .Err(ExtensionError.UnsupportedContract { offered: 3, min_supported: 1, max_supported: 2 })
+}
+
+priv fn open_err(wat: str, host_fns: [extism.HostFn], range: ContractRange) -> ExtensionError
+    needs { extism.Wasmtime, extism.Http, std.Log }
+{
+    match try ExtensionSlot.open(manifest_of(wat), host_fns, range, 1) {
+        .Ok(slot) => {
+            ExtensionSlot.close(move slot)
+            ExtensionError.Call { message: "expected open to fail" }
+        }
+        .Err(e) => e
+    }
+}
+
+test "rejects incompatible imports, missing exports and unsupported contracts" {
+    provide { extism.Live, std.Log.Null } {
+        let range = ContractRange { min_version: 1, max_version: 1 }
+
+        // 1. Unknown host import rejected before guest code runs.
+        let bad_import_wat = make_plugin_wat(
+            desc_json("bad-import", "1.0.0", 1, []),
+            res_json("bad-import", "1.0.0", "ok"),
+            r#"  (import "extism:host/user" "secret" (func $s (param i64) (result i64)))
+"#,
+            false, true
+        )
+        assert open_err(bad_import_wat, [], range) is .IncompatibleImports { .. }
+
+        // 2. Missing declared entry export rejected.
+        let no_entry_wat = make_plugin_wat(
+            desc_json("no-entry", "1.0.0", 1, []),
+            res_json("no-entry", "1.0.0", "ok"),
+            "", false, false
+        )
+        assert open_err(no_entry_wat, [], range) == .MissingExport { name: "run" }
+
+        // 3. Unsupported contract version rejected.
+        let bad_contract_wat = make_plugin_wat(
+            desc_json("future", "1.0.0", 99, []),
+            res_json("future", "1.0.0", "ok"),
+            "", false, true
+        )
+        assert open_err(bad_contract_wat, [], range) == .UnsupportedContract { offered: 99, min_supported: 1, max_supported: 1 }
+
+        // 4. WASI import rejected when WASI is disabled on the manifest.
+        let wasi_wat = make_plugin_wat(
+            desc_json("needs-wasi", "1.0.0", 1, []),
+            res_json("needs-wasi", "1.0.0", "ok"),
+            r#"  (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+"#,
+            false, true
+        )
+        assert open_err(wasi_wat, [], range) is .IncompatibleImports { .. }
+    }
+}
+
+test "directory discovery applies optional sidecar config and rejects missing dependencies" {
+    provide { std.sys.Host, extism.Live, std.Log.Null } {
+        let dir = std.r#test.TempDir.with_prefix("ext-host-sidecar-")?
+        defer { let _ = try std.r#test.TempDir.close(move dir) }
+
+        let norm_wat = make_plugin_wat(
+            desc_json("normalize", "1.0.0", 1, []),
+            res_json("normalize", "1.0.0", "ok"),
+            "", false, true
+        )
+        std.sys.Fs.write(std.path.join(dir.path(), "normalize.wat"), std.bytes.of_str(norm_wat))?
+        std.sys.Fs.write(
+            std.path.join(dir.path(), "normalize.config.json"),
+            std.bytes.of_str(r#"{"wasi":false,"timeout_ms":500,"config":{"mode":"strict"}}"#)
+        )?
+
+        let found = discover_dir(dir.path())?
+        assert found.len() == 1
+        assert found[0].timeout_ms == .Some(500)
+        assert found[0].config.get("mode")? == "strict"
+
+        // Missing external dependency fails with MissingDependency.
+        let orphan_wat = make_plugin_wat(
+            desc_json("orphan", "1.0.0", 1, [DependencySpec { id: "missing", min_version: "1.0.0" }]),
+            res_json("orphan", "1.0.0", "ok"),
+            "", false, true
+        )
+        std.sys.Fs.write(std.path.join(dir.path(), "orphan.wat"), std.bytes.of_str(orphan_wat))?
+
+        let reg = Registry.new(ContractRange { min_version: 1, max_version: 1 }, 1)
+        defer Registry.close(move reg)
+        let res: Result<Vec<SlotInfo>, ExtensionError> = try reg.register_directory(dir.path(), [])
+        assert res == .Err(ExtensionError.MissingDependency { plugin_id: "orphan", dependency: "missing" })
+    }
+}
+
+test "directory discovery supports TOML and YAML sidecars and rejects conflicts or invalid keys" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("ext-host-formats-")?
+        defer { let _ = try std.r#test.TempDir.close(move dir) }
+
+        let dummy = "(module)"
+        std.sys.Fs.write(std.path.join(dir.path(), "a_toml.wat"), std.bytes.of_str(dummy))?
+        std.sys.Fs.write(
+            std.path.join(dir.path(), "a_toml.config.toml"),
+            std.bytes.of_str("wasi = true\ntimeout_ms = 750\nmax_pages = 128\n\n[config]\nmode = \"strict\"\nregion = \"us\"\n")
+        )?
+
+        std.sys.Fs.write(std.path.join(dir.path(), "b_yaml.wat"), std.bytes.of_str(dummy))?
+        std.sys.Fs.write(
+            std.path.join(dir.path(), "b_yaml.config.yaml"),
+            std.bytes.of_str("wasi: true\ntimeout_ms: 900\nmax_pages: 64\nconfig:\n  mode: \"lenient\"\n  env: \"prod\"\n")
+        )?
+
+        std.sys.Fs.write(std.path.join(dir.path(), "c_yml.wat"), std.bytes.of_str(dummy))?
+        std.sys.Fs.write(
+            std.path.join(dir.path(), "c_yml.config.yml"),
+            std.bytes.of_str("timeout_ms: 250\nconfig:\n  tag: \"short\"\n")
+        )?
+
+        let found = discover_dir(dir.path())?
+        assert found.len() == 3
+        assert found[0].wasi && found[0].timeout_ms == .Some(750) && found[0].max_pages == .Some(128)
+        assert found[0].config.get("mode")? == "strict" && found[0].config.get("region")? == "us"
+        assert found[1].wasi && found[1].timeout_ms == .Some(900) && found[1].max_pages == .Some(64)
+        assert found[1].config.get("mode")? == "lenient" && found[1].config.get("env")? == "prod"
+        assert !found[2].wasi && found[2].timeout_ms == .Some(250) && found[2].max_pages == .None
+        assert found[2].config.get("tag")? == "short"
+
+        // Reject unknown keys and wrong value types in TOML and YAML.
+        let bad_toml: Result<SidecarConfig, ExtensionError> = try parse_sidecar_toml("extra = 1\n", "bad.toml")
+        assert bad_toml is .Err(ExtensionError.BadDescriptor { .. })
+        let bad_toml_type: Result<SidecarConfig, ExtensionError> = try parse_sidecar_toml("wasi = \"yes\"\n", "bad.toml")
+        assert bad_toml_type is .Err(ExtensionError.BadDescriptor { .. })
+        let bad_yaml: Result<SidecarConfig, ExtensionError> = try parse_sidecar_yaml("extra: 1\n", "bad.yaml")
+        assert bad_yaml is .Err(ExtensionError.BadDescriptor { .. })
+        let bad_yaml_type: Result<SidecarConfig, ExtensionError> = try parse_sidecar_yaml("timeout_ms: -5\n", "bad.yaml")
+        assert bad_yaml_type is .Err(ExtensionError.BadDescriptor { .. })
+
+        // Reject multiple conflicting sidecars for the same plug-in stem.
+        std.sys.Fs.write(std.path.join(dir.path(), "a_toml.config.json"), std.bytes.of_str("{}"))?
+        let conflict: Result<Vec<DiscoveredPlugin>, ExtensionError> = try discover_dir(dir.path())
+        assert conflict is .Err(ExtensionError.BadDescriptor { .. })
+    }
+}
+
+test "registry discovers directory in dependency order and checks versions" {
+    provide { std.sys.Host, extism.Live, std.Log.Null } {
+        let dir = std.r#test.TempDir.with_prefix("ext-host-dir-")?
+        defer { let _ = try std.r#test.TempDir.close(move dir) }
+
+        // Name `a_codegen.wat` alphabetically BEFORE `z_normalize.wat` to prove topological sorting!
+        let norm_wat = make_plugin_wat(
+            desc_json("normalize", "1.2.0", 1, []),
+            res_json("normalize", "1.2.0", "normalized"),
+            "", false, true
+        )
+        let codegen_wat = make_plugin_wat(
+            desc_json("codegen", "1.0.0", 1, [DependencySpec { id: "normalize", min_version: "1.0.0" }]),
+            res_json("codegen", "1.0.0", "generated-v1"),
+            "", false, true
+        )
+        std.sys.Fs.write(std.path.join(dir.path(), "a_codegen.wat"), std.bytes.of_str(codegen_wat))?
+        std.sys.Fs.write(std.path.join(dir.path(), "z_normalize.wat"), std.bytes.of_str(norm_wat))?
+
+        let reg = Registry.new(ContractRange { min_version: 1, max_version: 1 }, 2)
+        defer Registry.close(move reg)
+        let loaded = reg.register_directory(dir.path(), [])?
+        assert loaded.len() == 2
+        assert loaded[0].descriptor.id == "normalize"
+        assert loaded[1].descriptor.id == "codegen"
+
+        // Typed JSON call works.
+        let reply = reg.call_json<SampleReq, SampleRes>("codegen", SampleReq { target: "blood" })?
+        assert reply == SampleRes { plugin: "codegen", version: "1.0.0", message: "generated-v1" }
+
+        // Incompatible dependency version is rejected.
+        let picky_wat = make_plugin_wat(
+            desc_json("picky", "1.0.0", 1, [DependencySpec { id: "normalize", min_version: "1.5.0" }]),
+            res_json("picky", "1.0.0", "ok"),
+            "", false, true
+        )
+        let picky: Result<SlotInfo, ExtensionError> = try reg.register(manifest_of(picky_wat), [])
+        assert picky is .Err(ExtensionError.IncompatibleDependency { .. })
+
+        // Breaking major replacement of `normalize` (1.2.0 -> 2.0.0) is rejected because `codegen` needs ^1.0.0!
+        let breaking_norm = make_plugin_wat(
+            desc_json("normalize", "2.0.0", 1, []),
+            res_json("normalize", "2.0.0", "v2"),
+            "", false, true
+        )
+        let brk: Result<SlotInfo, ExtensionError> = try reg.replace("normalize", manifest_of(breaking_norm), [])
+        assert brk is .Err(ExtensionError.DependentWouldBreak { plugin_id: "normalize", dependent: "codegen", .. })
+        // Working 1.2.0 version stays active.
+        assert reg.token("normalize")?.info().descriptor.version == "1.2.0"
+    }
+}
+
+test "registry detects dependency cycles during directory discovery" {
+    provide { std.sys.Host, extism.Live, std.Log.Null } {
+        let dir = std.r#test.TempDir.with_prefix("ext-host-cycle-")?
+        defer { let _ = try std.r#test.TempDir.close(move dir) }
+
+        let a_wat = make_plugin_wat(
+            desc_json("alpha", "1.0.0", 1, [DependencySpec { id: "beta", min_version: "1.0.0" }]),
+            res_json("alpha", "1.0.0", "a"),
+            "", false, true
+        )
+        let b_wat = make_plugin_wat(
+            desc_json("beta", "1.0.0", 1, [DependencySpec { id: "alpha", min_version: "1.0.0" }]),
+            res_json("beta", "1.0.0", "b"),
+            "", false, true
+        )
+        std.sys.Fs.write(std.path.join(dir.path(), "a.wat"), std.bytes.of_str(a_wat))?
+        std.sys.Fs.write(std.path.join(dir.path(), "b.wat"), std.bytes.of_str(b_wat))?
+
+        let reg = Registry.new(ContractRange { min_version: 1, max_version: 1 }, 1)
+        defer Registry.close(move reg)
+        let res: Result<Vec<SlotInfo>, ExtensionError> = try reg.register_directory(dir.path(), [])
+        assert res is .Err(ExtensionError.CyclicDependency { .. })
+    }
+}
+
+test "safe replacement drains active v1 calls, keeps v1 on failure, and switches new calls to v2" {
+    provide { extism.Live, std.Log.Null, std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let range = ContractRange { min_version: 1, max_version: 1 }
+        let gate_import = r#"  (import "extism:host/user" "gate" (func $gate (param i64) (result i64)))
+"#
+        let host_fns = [extism.HostFn.block("gate")]
+
+        let v1_wat = make_plugin_wat(
+            desc_json("codegen", "1.0.0", 1, []),
+            res_json("codegen", "1.0.0", "from-v1"),
+            gate_import, true, true
+        )
+        let v2_wat = make_plugin_wat(
+            desc_json("codegen", "1.1.0", 1, []),
+            res_json("codegen", "1.1.0", "from-v2"),
+            gate_import, false, true
+        )
+        let bad_wat = make_plugin_wat(
+            desc_json("codegen", "1.2.0", 99, []),
+            res_json("codegen", "1.2.0", "broken"),
+            gate_import, false, true
+        )
+
+        let slot = ExtensionSlot.open(manifest_of(v1_wat), host_fns, range, 2)?
+        defer ExtensionSlot.close(move slot)
+        let tok = slot.token()
+
+        let entered = std.sync.Channel.new<u64>(1)
+        defer std.sync.Channel.release(move entered)
+        let release = std.sync.Channel.new<u64>(1)
+        defer std.sync.Channel.release(move release)
+
+        let entered_view = entered
+        let release_view = release
+
+        scope {
+            // 1. Start an active v1 call that pauses inside the host `gate` callback.
+            let in_flight = fork {
+                try tok.call_json_with<SampleReq, SampleRes, str>(SampleReq { target: "blood" }, { _call =>
+                    let _ = entered_view.try_send(1)
+                    let _ = release_view.recv() catch { std.sync.ChannelClosed { .. } => 0u64 }
+                    ""
+                })
+            }
+
+            // Wait until the v1 call is guaranteed to be executing inside the guest.
+            let _ = entered.recv() catch { std.sync.ChannelClosed { .. } => 0u64 }
+            assert tok.info().active_calls == 1
+            assert tok.info().generation == 1
+
+            // 2. Attempt an invalid replacement while v1 is active -> rejected, v1 stays active.
+            let failed: Result<SlotInfo, ExtensionError> = try tok.replace(manifest_of(bad_wat), host_fns, range)
+            assert failed is .Err(ExtensionError.UnsupportedContract { offered: 99, .. })
+            assert tok.info().generation == 1
+            assert tok.info().descriptor.version == "1.0.0"
+
+            // 3. Start a valid replacement to v1.1.0 concurrently while v1 is still in flight.
+            let swap_task = fork {
+                try tok.replace(manifest_of(v2_wat), host_fns, range)
+            }
+
+            // Wait until the new generation is live (new calls route to v2 immediately).
+            let pause = std.sync.WaitFlag.new()
+            defer std.sync.WaitFlag.close(move pause)
+            let start = std.sys.Clock.now()
+            while tok.info().generation < 2 && std.sys.Clock.now() - start < 2_000_000_000 {
+                let _ = pause.wait_timeout(1_000_000)
+            }
+            assert tok.info().generation == 2
+
+            // 4. While v1 is STILL paused in flight, a new call runs on v2 right away!
+            let v2_res: Result<SampleRes, ExtensionError> = try tok.call_json<SampleReq, SampleRes>(SampleReq { target: "blood" })
+
+            // 5. Release the in-flight v1 call; it completes with v1 output and unblocks replacement drain.
+            let _ = release.try_send(1)
+            let v1_res = in_flight.join_ok()
+            let swap_res = swap_task.join_ok()
+
+            assert v2_res == .Ok(SampleRes { plugin: "codegen", version: "1.1.0", message: "from-v2" })
+            assert v1_res == .Ok(SampleRes { plugin: "codegen", version: "1.0.0", message: "from-v1" })
+            let swapped = match swap_res { .Ok(v) => v, .Err(e) => fail e }
+            assert swapped.descriptor.version == "1.1.0"
+            assert swapped.generation == 2
+            assert swapped.replacements == 1
+        }
+        assert slot.info().active_calls == 0
+    }
+}
